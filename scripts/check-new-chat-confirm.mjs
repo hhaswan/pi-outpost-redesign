@@ -35,7 +35,8 @@ const ask=async(p,phone)=>{
  else await p.getByRole('button',{name:'+ new',exact:true}).click();
  await dialog(p).waitFor({timeout:5000});
 };
-const send=async(p,text)=>{await p.locator('footer textarea').first().fill(text);await p.keyboard.press('Enter');};
+// A touch screen's Enter starts a new line; the send button sends there, Enter at a desk.
+const send=async(p,text)=>{await p.locator('footer textarea').first().fill(text);if(await p.evaluate(()=>matchMedia('(pointer: coarse)').matches))await p.getByRole('button',{name:'Send message',exact:true}).click();else await p.keyboard.press('Enter');};
 const activity=()=>observer.received.filter(m=>m.type==='workspace_activity').at(-1)?.workspaces??[];
 const mainActivity=()=>activity().find(w=>w.id===root)?.activity;
 const sides=()=>activity().filter(w=>w.sideOf===root);
