@@ -50,6 +50,19 @@ import { HistoryError, type HistoryWindow } from "./conversationHistory";
 import { UPLOADS_DIRECTORY, UploadError, UploadContextChangedError } from "./uploads";
 import { FileIoError, type FileIo } from "./fileIo";
 import { isImageFile, isPdfFile } from "./util/workspacePath";
+import { readViewport } from "./useViewport";
+
+/**
+ * How long a connection probe may go unanswered before the socket is called dead.
+ *
+ * One WebSocket carries everything in order, so an acknowledgement queues behind
+ * any big frame already on the wire — a project switch's snapshot can be megabytes.
+ * A phone on a mobile link (and a slow main thread parsing it) needs longer than a
+ * desktop on a LAN; a switch in flight longer still, since its answer is the big frame.
+ */
+const PROBE_GRACE_MS = 5000;
+const PROBE_GRACE_TOUCH_MS = 15000;
+const PROBE_GRACE_SWITCH_MS = 60000;
 
 type AssistantItem = Extract<ChatItem, { kind: "assistant" }>;
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -335,6 +348,12 @@ export interface AgentState {
   /** The Agents panel's last request and reply; its data is kept while the next request runs. */
   subagentManagement: (SubagentManagementReply & { loading: boolean }) | null;
   connected: boolean;
+  /**
+   * When a connection that had been up dropped; absent while connected and before the
+   * first connection. The client retries on its own, so a recent drop reads as
+   * "Reconnecting", not as a dead end.
+   */
+  reconnectingSince?: number;
   /**
    * The project this connection is bound to; null on a single-project server,
    * where no selector is offered.
@@ -944,7 +963,10 @@ function reduce(state: AgentState, action: Action): AgentState {
   if (action.type === "cli_bridge_started") return { ...state, cliBridge: { ...state.cliBridge, requestId: action.requestId, loading: true, error: undefined, submitted: undefined } };
   if (action.type === "subagent_management_started") return { ...state, subagentManagement: { ...state.subagentManagement, requestId: action.requestId, loading: true, error: undefined, conflict: undefined, message: undefined, spawnedId: undefined } };
   if (action.type === "mcp_management_started") return { ...state, mcpManagement: { ...state.mcpManagement, requestId: action.requestId, loading: true, error: undefined, message: undefined } };
-  if (action.type === "connected") return { ...state, connected: true, authRequired: false };
+  if (action.type === "connected") {
+    const { reconnectingSince: _, ...rest } = state;
+    return { ...rest, connected: true, authRequired: false };
+  }
   if (action.type === "workspace_switching") return { ...state, switching: true };
   if (action.type === "start_screen") return { ...state, startScreen: action.shown };
   if (action.type === "pi_package_update_started") {
@@ -980,6 +1002,7 @@ function reduce(state: AgentState, action: Action): AgentState {
         : state.openFile;
     const outcome = state.outcome?.status === "loading" ? { ...state.outcome, status: "error" as const, message: "Connection lost while loading Outcome." } : state.outcome;
     return { ...state, connected: false, switching: false, openFile, outcome,
+      ...(state.connected || state.reconnectingSince !== undefined ? { reconnectingSince: state.reconnectingSince ?? Date.now() } : {}),
       cliBridge: null,
       subagentManagement: state.subagentManagement ? { ...state.subagentManagement, loading: false, ...(state.subagentManagement.loading ? { error: "Connection lost; the last change may or may not have been saved. Refresh before retrying." } : {}) } : null,
       mcpManagement: state.mcpManagement ? { ...state.mcpManagement, loading: false, error: state.mcpManagement.loading ? "Connection lost; refresh MCP status after reconnecting" : state.mcpManagement.error } : null };
@@ -2086,6 +2109,10 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
   const pickRef = useRef<{ key: string; then?: ClientMessage; sent?: boolean } | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const selectionsRef = useRef(new Map<string, WorkspaceSelection | null>());
+  /** A switch asked for and not yet answered: the probe waits longer, and a reconnect asks for it again. */
+  const pendingSwitchRef = useRef<WorkspaceSelection | null>(null);
+  /** Any switch in flight — a project opened, a start-screen pick — whose answer the probe waits behind. */
+  const switchingRef = useRef(false);
   // Bumped when the user submits a token on the TokenGate — re-runs the connect effect
   const [authNonce, setAuthNonce] = useState(0);
   const tokenRef = useRef<string | null>(null);
@@ -2183,6 +2210,9 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
    * read `loading: false` and all ask. A latch closes in the same tick as the click.
    */
   const historyLoadingRef = useRef(false);
+  useEffect(() => {
+    switchingRef.current = state.switching;
+  }, [state.switching]);
   const olderHistoryRef = useRef(state.olderHistory);
   useEffect(() => {
     olderHistoryRef.current = state.olderHistory;
@@ -2507,16 +2537,25 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
         if (socketRef.current !== socket || socket.readyState !== WebSocket.OPEN || document.hidden || waitingFor) return;
         const requestId = `probe:${randomId()}`;
         waitingFor = requestId;
+        const sentAt = Date.now();
         socket.send(JSON.stringify({ type: "connection_probe", requestId }));
         if (waitingFor !== requestId) return;
-        deadline = window.setTimeout(() => {
+        const expire = () => {
           if (waitingFor !== requestId) return;
           if (document.hidden) { waitingFor = null; deadline = undefined; return; }
+          // A switch's answer is the big frame the acknowledgement queues behind:
+          // keep waiting for it, bounded, rather than drop a live socket mid-transfer.
+          const waited = Date.now() - sentAt;
+          if ((pendingSwitchRef.current || switchingRef.current || awaitingRestore) && waited < PROBE_GRACE_SWITCH_MS) {
+            deadline = window.setTimeout(expire, Math.min(1000, PROBE_GRACE_SWITCH_MS - waited));
+            return;
+          }
           // A half-open socket may never fire onclose. Run its cleanup now;
           // late frames and a later close are ignored by the socket identity guard.
           disconnect(1006);
           socket.close();
-        }, 5000);
+        };
+        deadline = window.setTimeout(expire, readViewport().coarse ? PROBE_GRACE_TOUCH_MS : PROBE_GRACE_MS);
       };
       const cancelTerminalReplay = () => {
         for (const [id, request] of terminalRequestsRef.current) {
@@ -2541,26 +2580,35 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
         } catch {
           return; // ignore malformed frames
         }
-        if (message.type === "connection_probe_ack") {
-          if (waitingFor === message.requestId) {
-            waitingFor = null;
-            if (deadline !== undefined) clearTimeout(deadline);
-            deadline = undefined;
+        // Any frame proves the socket alive, not only the acknowledgement: after a
+        // big one the acknowledgement may still be behind it on the wire.
+        if (waitingFor !== null && (message.type !== "connection_probe_ack" || waitingFor === message.requestId)) {
+          waitingFor = null;
+          if (deadline !== undefined) clearTimeout(deadline);
+          deadline = undefined;
+        }
+        if (message.type === "connection_probe_ack") return;
+        if (message.type === "workspace_switched" || message.type === "workspace_error") {
+          const pending = pendingSwitchRef.current;
+          if (pending && (message.type === "workspace_error" || (message.workspace && workspaceKey(message.workspace) === workspaceKey(pending)))) {
+            pendingSwitchRef.current = null;
           }
-          return;
         }
         let restoreTarget: WorkspaceSelection | undefined;
         let restoreNotice: string | undefined;
         if (message.type === "hello" && !sawHello) {
           sawHello = true;
           fallbackWorkspace = message.workspace;
-          const selected = restoreSelection ? selectionsRef.current.get(serverUrl) : null;
+          // A switch the dropped socket never answered is what the user asked for last.
+          const selected = restoreSelection ? pendingSwitchRef.current ?? selectionsRef.current.get(serverUrl) : null;
           if (selected && (!message.workspace || workspaceKey(selected) !== workspaceKey(message.workspace))) {
             const live = message.workspaces?.find((workspace) => workspaceKey(workspace) === workspaceKey(selected) && workspace.root === selected.root);
             if (live && !message.workspaceLocked) restoreTarget = selected;
             else restoreNotice = "The previous workspace is no longer available. Showing the server's current workspace.";
           }
         }
+        // Asked for again, it is in flight once more; otherwise it is done with.
+        if (message.type === "hello" && pendingSwitchRef.current && restoreTarget !== pendingSwitchRef.current) pendingSwitchRef.current = null;
         if (restoreTarget) {
           restoringWorkspace = restoreTarget;
           awaitingRestore = true;
@@ -3100,6 +3148,7 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
       // later, takes the view to the project the user just left (the server binds the
       // latest ask only).
       if ((id ?? root) === boundKey && !state.switching) return;
+      pendingSwitchRef.current = { root, ...(id !== undefined && id !== root ? { id } : {}) };
       dispatch({ type: "workspace_switching" });
       sendMessage({ type: "switch_workspace", root, ...(id !== undefined && id !== root ? { id } : {}) });
     },
@@ -3110,6 +3159,8 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
         startPendingRef.current = false;
         pickRef.current = { key: "*" };
       }
+      // Asked again after a dropped socket: the server opened it, the tab should land there.
+      if (!state.startScreen) pendingSwitchRef.current = { root };
       dispatch({ type: "workspace_switching" });
       sendMessage({ type: "open_project", root });
     },

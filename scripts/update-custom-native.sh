@@ -35,6 +35,7 @@ npm run check:custom-build
 "$node" scripts/check-update-notice.mjs
 "$node" scripts/check-tab-sessions.mjs
 "$node" scripts/check-refresh-restore.mjs
+"$node" scripts/check-mobile-switch.mjs
 "$node" scripts/check-start-screen.mjs
 "$node" scripts/check-session-tree.mjs
 "$node" scripts/check-new-chat-confirm.mjs

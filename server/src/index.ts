@@ -168,7 +168,8 @@ import {
 } from "./credentials.ts";
 import { assistantToItem, contentText, customMessageToItem, historyToItems, structuredExchangeField, toolResultContent, toProgressFraction, truncate, userMessageText } from "./convert.ts";
 
-import { HistoryUnavailableError, type HistoryContext, historyWindow, olderItemCount } from "./history.ts";
+import { HistoryUnavailableError, type HistoryContext, historyWindow, olderItemCount, precedingItems } from "./history.ts";
+import { combinedWindow, heldCut, trimSnapshot } from "./snapshotTail.ts";
 import { isStackExhaustion, noteCompaction, noteToolOutcome, noteTurnOutcome, recordTurnFailure } from "./turnFailureLog.ts";
 import {
   assertWithinRoot,
@@ -3083,16 +3084,22 @@ function startingSnapshot(workspace: Workspace): SessionSnapshot {
   };
 }
 
-function snapshot(workspace: Workspace): SessionSnapshot {
-  if (!workspace.started) return startingSnapshot(workspace);
+/** The transcript the model's context holds, as chat items. */
+function liveItems(workspace: Workspace): ChatItem[] {
   const state = workspace.agent.snapshot();
-  const items = historyToItems(
+  return historyToItems(
     state.messages as never,
     state.isStreaming,
     branchUserEntries(workspace).map((entry) => entry.entryId),
     workspace.browserRoot,
     workspace.renderer,
   );
+}
+
+function snapshot(workspace: Workspace): SessionSnapshot {
+  if (!workspace.started) return startingSnapshot(workspace);
+  const state = workspace.agent.snapshot();
+  const items = liveItems(workspace);
   void announceStructuredConformance(
     workspace,
     items.flatMap((item) => (item.kind === "tool" && item.structured !== undefined ? [{ toolCallId: item.toolCallId, structured: item.structured }] : [])),
@@ -3112,14 +3119,9 @@ function snapshot(workspace: Workspace): SessionSnapshot {
     // A bridged CLI's turn on this file counts: a client joining mid-turn shows Stop for it.
     isStreaming: state.isStreaming || cliTurnRunning(workspace, state.sessionFile),
     // ...and what that turn has streamed so far, which the file sync shows only once it ends.
+    // The whole live transcript; `trimSnapshot` cuts it to its tail on the way out.
     items: [
-      ...historyToItems(
-        state.messages as never,
-        state.isStreaming,
-        branchUserEntries(workspace).map((entry) => entry.entryId),
-        workspace.browserRoot,
-        workspace.renderer,
-      ),
+      ...items,
       ...(cliTurnRunning(workspace, state.sessionFile) ? cliLinks.get(workspace)!.turn : []),
     ],
     // What compaction took out of the context and a reader can still ask for. Absent
@@ -3317,13 +3319,14 @@ function terminalUnavailableReason(): string | undefined {
 const WS_LOG_PATH = process.env.WS_LOG_PATH ? path.resolve(process.env.WS_LOG_PATH) : undefined;
 
 function sendToSockets(sockets: Iterable<WebSocket>, message: ServerMessage): void {
-  const data = JSON.stringify(message);
+  const audience = [...sockets];
+  const data = JSON.stringify(trimSnapshot(message, audience));
   // Optional file logging for debugging WebSocket payloads
   if (WS_LOG_PATH) {
     // Best-effort write; don't block the event loop on failures
     fs.appendFile(WS_LOG_PATH, data + "\n").catch(() => {});
   }
-  for (const socket of sockets) {
+  for (const socket of audience) {
     if (socket.readyState === socket.OPEN) socket.send(data);
   }
 }
@@ -3361,7 +3364,7 @@ function broadcastServerWide(message: ServerMessage): void {
 }
 
 function send(socket: WebSocket, message: ServerMessage): void {
-  const data = JSON.stringify(message);
+  const data = JSON.stringify(trimSnapshot(message, [socket]));
   if (WS_LOG_PATH) {
     fs.appendFile(WS_LOG_PATH, data + "\n").catch(() => {});
   }
@@ -5865,6 +5868,23 @@ function handleHistoryBefore(
       kind: "stale",
       reason: "the session changed while the request was in flight",
     });
+    return;
+  }
+  // Live items this reader's snapshot left out come after the compacted prefix.
+  const cut = heldCut(socket, live);
+  if (cut) {
+    let prefix: ChatItem[] = [];
+    try {
+      // The prefix as long as it was at the snapshot: a later compaction appends to it
+      // items the reader already holds.
+      if (cut.prefix > 0) prefix = precedingItems(workspace.agent, historyContext(workspace)).slice(0, cut.prefix);
+    } catch (error) {
+      // A runtime that cannot read the branch still has its live transcript to serve.
+      if (!(error instanceof HistoryUnavailableError)) throw error;
+    }
+    const liveHead = cut.head;
+    const { items, remaining } = combinedWindow(prefix, liveHead, have, count);
+    send(socket, { type: "history_items", requestId, items, remaining });
     return;
   }
   try {

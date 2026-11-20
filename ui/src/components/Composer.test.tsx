@@ -80,6 +80,67 @@ describe("Composer", () => {
       expect(onSend).not.toHaveBeenCalled();
     });
 
+    describe("on a touch screen", () => {
+      const coarse = (query: string) => ({
+        matches: query === "(pointer: coarse)" || query === "(max-width: 767px)" || query === "(max-width: 1023px)",
+        media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      });
+      beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(coarse)));
+      afterEach(() => vi.unstubAllGlobals());
+
+      it("lets Enter insert a newline instead of sending", () => {
+        const { onSend } = setup();
+        type("hello");
+        const event = fireEvent.keyDown(box(), { key: "Enter" });
+        expect(onSend).not.toHaveBeenCalled();
+        // Not prevented: the textarea's own default inserts the newline.
+        expect(event).toBe(true);
+        expect(box()).toHaveAttribute("enterkeyhint", "enter");
+      });
+
+      it("still sends from the Send button with the full multi-line text", () => {
+        const { onSend } = setup();
+        type("line one\nline two");
+        fireEvent.click(screen.getByRole("button", { name: /send/i }));
+        expect(onSend).toHaveBeenCalledWith("line one\nline two", undefined);
+      });
+
+      it("sends on Ctrl+Enter from an attached keyboard", () => {
+        const { onSend } = setup();
+        type("hello");
+        fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+        expect(onSend).toHaveBeenCalledWith("hello", undefined);
+      });
+    });
+
+    describe("with this device's own choice", () => {
+      afterEach(() => localStorage.clear());
+
+      it("a desktop that chose a newline Enter does not send on Enter", () => {
+        localStorage.setItem("pi-outpost:enter-sends", "0");
+        const { onSend } = setup();
+        type("hello");
+        fireEvent.keyDown(box(), { key: "Enter" });
+        expect(onSend).not.toHaveBeenCalled();
+      });
+
+      it("a touch screen that chose Enter to send sends on Enter", () => {
+        vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: query === "(pointer: coarse)", media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+        localStorage.setItem("pi-outpost:enter-sends", "1");
+        try {
+          const { onSend } = setup();
+          type("hello");
+          fireEvent.keyDown(box(), { key: "Enter" });
+          expect(onSend).toHaveBeenCalledWith("hello", undefined);
+        } finally { vi.unstubAllGlobals(); }
+      });
+    });
+
+    it("shows Send on a fine-pointer keyboard's Enter key", () => {
+      setup();
+      expect(box()).toHaveAttribute("enterkeyhint", "send");
+    });
+
     it("refuses to send whitespace", () => {
       const { onSend } = setup();
       type("   \n  ");

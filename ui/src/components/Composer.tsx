@@ -4,6 +4,7 @@ import { composePrompt, mentionedPaths, type Attachment } from "../attachments";
 import type { FileSearch } from "../useAgent";
 import { eventHitsNode } from "../util/clickOutside";
 import { useViewport } from "../useViewport";
+import { useEnterSendsChoice } from "../enterSends";
 
 /** A guard on DOM size, not a limit on what a reader may find. The list scrolls. */
 const MAX_COMMAND_SUGGESTIONS = 100;
@@ -80,7 +81,15 @@ export function Composer({
   onDraftChange,
 }: ComposerProps) {
   const [text, setText] = useState(initialDraft ?? "");
-  const phone = useViewport().kind === "phone";
+  const viewport = useViewport();
+  const phone = viewport.kind === "phone";
+  /**
+   * A touch screen's soft keyboard has no Shift+Enter, so Enter there must be the
+   * newline key or a multi-line message cannot be written at all; Send (or
+   * Ctrl/Cmd+Enter from an attached keyboard) sends. A fine pointer keeps Enter to send.
+   */
+  const enterSendsChoice = useEnterSendsChoice();
+  const enterInsertsNewline = enterSendsChoice === null ? viewport.coarse : !enterSendsChoice;
   /**
    * Hand the draft up on every keystroke so it survives a project switch.
    *
@@ -334,6 +343,8 @@ export function Composer({
       }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      // Leave the default: the textarea inserts the newline itself.
+      if (enterInsertsNewline && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       submit();
     }
@@ -469,13 +480,14 @@ export function Composer({
             !connected
               ? "connecting…"
               : isStreaming
-                ? "steer the agent… (Enter to send)"
+                ? enterInsertsNewline ? "steer the agent…" : "steer the agent… (Enter to send)"
                 : phone
                   // One line on a phone: a wrapped hint grows the field and hides the conversation.
                   ? "message pi… (/ commands, @ files)"
                   : "message pi… (/ for commands, @ for files, Enter to send, Shift+Enter for newline)"
           }
           disabled={!connected}
+          enterKeyHint={enterInsertsNewline ? "enter" : "send"}
           rows={1}
           className="max-h-[min(40vh,20rem)] flex-1 resize-none overflow-y-hidden bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-zinc-400 disabled:opacity-50 dark:placeholder:text-zinc-600"
         />

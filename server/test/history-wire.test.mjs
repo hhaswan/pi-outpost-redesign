@@ -144,6 +144,88 @@ describe("reading back past compaction", () => {
   });
 });
 
+/** A saved session of `turns` exchanges, optionally compacted after `compactAfter` turns. */
+function seedLongSession(root, turns, compactAfter) {
+  const manager = SessionManager.create(root, path.join(root, ".pi-agent", "sessions"));
+  for (let i = 1; i <= turns; i++) {
+    const id = manager.appendMessage({ role: "user", content: [{ type: "text", text: `ask ${i}` }] });
+    manager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: `answer ${i}` }],
+      stopReason: "stop",
+      usage: { input: 120, output: 40, cacheRead: 0, cacheWrite: 0, totalTokens: 160 },
+    });
+    if (i === compactAfter) manager.appendCompaction("summary", id, 4_321);
+  }
+  return manager.getSessionFile();
+}
+
+/** Walk `history_before` back to the start; the texts of every item, oldest first. */
+async function walkBack(client, sessionId, label) {
+  const rebuilt = [];
+  let have = 0;
+  for (let request = 0; request < 100; request++) {
+    client.send({ type: "history_before", sessionId, have, count: 50, requestId: `${label}-${request}` });
+    const reply = await client.waitFor((m) => m.type === "history_items" && m.requestId === `${label}-${request}`);
+    rebuilt.unshift(...reply.items);
+    have += reply.items.length;
+    if (reply.remaining === 0) break;
+  }
+  return rebuilt;
+}
+
+test("a long live transcript is sent as its tail, and the rest is served on request", async () => {
+  const root = await makeWorkspace();
+  const sessionFile = seedLongSession(root, 150);
+  const server = await startServer(root);
+  const client = connect(server.wsUrl());
+  try {
+    await client.open();
+    await client.waitFor("hello");
+    client.send({ type: "switch_session", path: sessionFile });
+    const replaced = await client.waitFor("session_replaced");
+    assert.equal(replaced.items.length, 200, "the snapshot carries the tail only");
+    assert.equal(replaced.olderItems, 100, "and counts the live items it left out");
+    assert.equal(itemText(replaced.items.at(-1)), "answer 150");
+
+    const older = await walkBack(client, replaced.sessionId, "live");
+    const whole = [...older, ...replaced.items].map(itemText);
+    assert.equal(whole.length, 300);
+    assert.deepEqual(whole.filter((text) => text.startsWith("ask ")), Array.from({ length: 150 }, (_, i) => `ask ${i + 1}`));
+    assert.ok(older.every((item) => item.readOnly !== true), "items still in context stay editable");
+  } finally {
+    client.close();
+    await server.stop();
+  }
+});
+
+test("a compacted session with a long live tail serves the prefix, then the live head", async () => {
+  const root = await makeWorkspace();
+  const sessionFile = seedLongSession(root, 130, 10);
+  const server = await startServer(root);
+  const client = connect(server.wsUrl());
+  try {
+    await client.open();
+    await client.waitFor("hello");
+    client.send({ type: "switch_session", path: sessionFile });
+    const replaced = await client.waitFor("session_replaced");
+    assert.equal(replaced.items.length, 200);
+
+    const older = await walkBack(client, replaced.sessionId, "mixed");
+    assert.equal(older.length, replaced.olderItems, "the walk collected exactly what the snapshot counted");
+    const asks = [...older, ...replaced.items].map(itemText).filter((text) => text.startsWith("ask "));
+    assert.equal(asks[0], "ask 1");
+    assert.equal(new Set(asks).size, asks.length, "no prompt is repeated");
+    assert.equal(asks.at(-1), "ask 130");
+    const firstLive = older.findIndex((item) => item.readOnly !== true);
+    assert.ok(firstLive > 0, "the compacted prefix comes first");
+    assert.ok(older.slice(firstLive).every((item) => item.readOnly !== true), "then the live head, editable");
+  } finally {
+    client.close();
+    await server.stop();
+  }
+});
+
 test("a runtime that cannot read a branch says so instead of serving part of one", async () => {
   const root = await makeWorkspace();
   const fakeConfig = path.join(root, "fake-rpc.json");

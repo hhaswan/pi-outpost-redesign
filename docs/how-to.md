@@ -221,6 +221,12 @@ an [SSH tunnel or TLS reverse proxy](deployment.md#remote-transport-https-or-ssh
 you are exposing — an agent that can read your files, and write or run commands if you
 granted it that.
 
+On a phone or tablet (a touch screen), **Enter** in the message box starts a new line, because a
+soft keyboard has no Shift+Enter; send with the send button, or Ctrl/Cmd+Enter from an attached
+keyboard. With a mouse, Enter sends and Shift+Enter starts a new line. **Settings › This device › Enter sends message** overrides this for the device you are on. A connection that drops for
+a moment shows **Reconnecting…** while the page reconnects on its own, and a project switch
+interrupted that way lands on the project you asked for, not the one you left.
+
 ## Use HTTPS on your LAN with a local CA
 
 On the host (needs `openssl`):
@@ -797,6 +803,12 @@ Two things address that:
   model's context — the ✎ and the fork are offered again if you navigate back to them through the
   conversation tree.
 
+A long conversation opens on its newest messages, even when nothing was compacted: opening or
+switching to it sends at most the last 200 messages (fewer when they are large, about 512 KB), so a
+project switch on a phone over a mobile link does not move megabytes. **Load earlier messages**
+brings the rest back the same way. Those messages are still in the model's context, so they keep
+their ✎ and fork; only messages from before a compaction come back read-only.
+
 To keep a conversation or send it to someone who does not run pi-outpost, use **↓ html** in the
 header. It saves the whole exchange — everything above the compaction point included, whatever the
 transcript happens to have loaded and whatever the conversation filters hide — as one file:
@@ -812,9 +824,9 @@ transcript happens to have loaded and whatever the conversation filters hide —
 - Nothing is written into the workspace; it is a download, like the Word export.
 
 Reading back needs the session record the embedded agent runtime keeps. Under the Pi RPC runtime
-(`agentRuntime.mode: "rpc"`) there is no command for it: no **Load earlier messages** appears, and a
-compacted conversation cannot be exported in full — it says so rather than handing over the visible
-tail.
+(`agentRuntime.mode: "rpc"`) there is no command for it: messages from before a compaction cannot be
+loaded, and a compacted conversation cannot be exported in full — it says so rather than handing over
+the visible tail. The newest-messages-first loading of a long conversation works under either runtime.
 
 ## Lock down a shared deployment
 

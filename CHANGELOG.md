@@ -39,6 +39,10 @@ Changes in this fork on top of upstream 0.62.0. Not published to npm: deploy wit
   while the agent works, moves onto its own side session; nothing running is aborted.
 - Sub-agent sessions start collapsed in Sessions and carry readable titles.
 - The custom build refuses `pi-outpost update` to a stock npm release.
+- On a touch screen, Enter in the message box starts a new line; the send button (or
+  Ctrl/Cmd+Enter) sends. With a mouse, Enter still sends.
+- A long conversation opens on its newest 200 messages (about 512 KB at most); **Load earlier
+  messages** brings back the rest, still editable.
 
 ### Fixed
 
@@ -46,6 +50,9 @@ Changes in this fork on top of upstream 0.62.0. Not published to npm: deploy wit
   file no longer silently drops every image (build and deploy now verify it).
 - Copy buttons work over plain HTTP; extension dialogs render terminal (OSC 8) links.
 - A refreshed tab restores its own project and session without flashing another.
+- Switching project on a phone no longer shows "Disconnected" and falls back to the project
+  you left: a snapshot slow to arrive is not taken for a dead connection, and a switch cut off by a
+  real drop is asked for again. A short drop shows "Reconnecting…".
 
 ## [0.62.0] - 2026-11-08
 

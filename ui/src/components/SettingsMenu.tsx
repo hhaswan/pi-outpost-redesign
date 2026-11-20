@@ -15,6 +15,8 @@ import type { CredentialStatus } from "@pi-outpost/shared";
 import { LoginFlow } from "./LoginFlow";
 import type { LoginFlowState } from "../useAgent";
 import { HEADER_CONTROL } from "./headerControl";
+import { setEnterSends, useEnterSendsChoice } from "../enterSends";
+import { useViewport } from "../useViewport";
 
 interface SandboxConfig {
   root: string;
@@ -430,6 +432,7 @@ export function SettingsMenu({
               {credentials.locked && <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">Credentials are locked by this server.</p>}
               </div>
             </details>}
+            <EnterSendsSetting />
             <section className="mb-4">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Agent resources</h3>
               {tools.length === 0 ? <p className="text-xs text-zinc-600 dark:text-zinc-400">Tool inventory unavailable for this runtime</p> : <details data-testid="tools-loaded">
@@ -703,5 +706,28 @@ export function SettingsMenu({
         {...(onSetGitHostCredential ? { onSetGitHostCredential } : {})}
       />
     </div>
+  );
+}
+
+/** Applies at once and only on this device: it is a keyboard habit, not server configuration. */
+function EnterSendsSetting() {
+  const choice = useEnterSendsChoice();
+  const coarse = useViewport().coarse;
+  const effective = choice ?? !coarse;
+  return (
+    <section className="mb-4">
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">This device</h3>
+      <label className="flex min-h-11 items-center gap-2 md:min-h-0">
+        <input
+          type="checkbox"
+          checked={effective}
+          onChange={(e) => setEnterSends(e.target.checked === !coarse ? null : e.target.checked)}
+          className="rounded border-zinc-300 text-zinc-700 focus:ring-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+        />
+        <span className="text-xs text-zinc-600 dark:text-zinc-400">
+          Enter sends message {effective ? "(Shift+Enter for a new line)" : "(Enter starts a new line; use the send button)"}
+        </span>
+      </label>
+    </section>
   );
 }

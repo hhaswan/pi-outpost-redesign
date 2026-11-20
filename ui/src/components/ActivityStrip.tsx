@@ -1,9 +1,10 @@
+import { useEffect, useState } from "react";
 import type { WorkspaceActivity } from "@pi-outpost/shared";
 import type { AgentState } from "../useAgent";
 import { workspaceKey } from "../util/workspaceKey";
 
 type ActivityState = Pick<AgentState,
-  "connected" | "authRequired" | "switching" | "agentStarting" | "workspace" | "workspaces" |
+  "connected" | "reconnectingSince" | "authRequired" | "switching" | "agentStarting" | "workspace" | "workspaces" |
   "sessionId" | "sessionName" | "isStreaming" | "pendingPrompt" | "dialogQueue" | "errors"
 >;
 
@@ -16,9 +17,16 @@ const labels: Record<WorkspaceActivity, string> = {
   "ready-for-review": "Ready for review",
 };
 
-function activityLabel(state: ActivityState): string {
+/** How long a drop reads as a reconnection in progress before it reads as disconnected. */
+export const RECONNECTING_GRACE_MS = 15_000;
+
+function activityLabel(state: ActivityState, now: number): string {
   if (state.authRequired) return "Authentication required · activity unknown";
-  if (!state.connected) return "Disconnected · activity unknown";
+  if (!state.connected) {
+    // A phone switching networks or waking up drops for a moment; the client is already retrying.
+    if (state.reconnectingSince !== undefined && now - state.reconnectingSince < RECONNECTING_GRACE_MS) return "Reconnecting… · activity unknown";
+    return "Disconnected · activity unknown";
+  }
   if (state.switching) return "Switching project";
   if (state.agentStarting || state.workspace?.activity === "starting") return labels.starting;
   if (state.dialogQueue.length || state.workspace?.activity === "waiting") return labels.waiting;
@@ -39,6 +47,16 @@ export function ActivityStrip({ state, onSwitchWorkspace, compact = false }: {
   compact?: boolean;
 }) {
   const known = state.connected && !state.authRequired;
+  const [now, setNow] = useState(() => Date.now());
+  // Re-read the clock once the grace runs out, so "Reconnecting…" turns into "Disconnected".
+  useEffect(() => {
+    if (state.connected || state.reconnectingSince === undefined) return;
+    setNow(Date.now());
+    const left = state.reconnectingSince + RECONNECTING_GRACE_MS - Date.now();
+    if (left <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), left + 50);
+    return () => window.clearTimeout(timer);
+  }, [state.connected, state.reconnectingSince]);
   const others = known ? state.workspaces.filter((workspace) =>
     (!state.workspace || workspaceKey(workspace) !== workspaceKey(state.workspace)) &&
     workspace.activity !== "idle" && workspace.activity !== "stopped",
@@ -51,7 +69,7 @@ export function ActivityStrip({ state, onSwitchWorkspace, compact = false }: {
     <section aria-label="Activity" data-compact={compact || undefined} className="min-w-0 shrink-0 border-b border-zinc-200 px-3 py-1 dark:border-zinc-800">
       <div className={`mx-auto flex max-w-3xl min-w-0 items-center gap-2 whitespace-nowrap text-xs text-zinc-700 dark:text-zinc-200 ${compact ? "overflow-x-auto [scrollbar-width:none]" : ""}`}>
         <div role="status" aria-live="polite" aria-atomic="true" className={`flex items-center gap-1 ${compact ? "shrink-0 [&>p]:inline" : "min-w-0 [&>p+p]:before:content-['·_'] [&>p]:truncate"}`}>
-          <p className="font-semibold">{activityLabel(state)}</p>
+          <p className="font-semibold">{activityLabel(state, now)}</p>
           {known && state.workspace?.backgroundAgents && (!state.workspace.backgroundAgents.known || state.workspace.backgroundAgents.running + state.workspace.backgroundAgents.queued > 0) && (
             <p>{state.workspace.backgroundAgents.known
               ? `Background agents: ${state.workspace.backgroundAgents.running} running · ${state.workspace.backgroundAgents.queued} queued`

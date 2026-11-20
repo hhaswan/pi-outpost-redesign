@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { ActivityStrip } from "./ActivityStrip";
@@ -41,6 +41,17 @@ describe("ActivityStrip", () => {
   ] as const)("Authoritative workspace activity: %s", (activity, label) => {
     render(<ActivityStrip state={{ ...base, workspace: { ...base.workspace!, activity } }} />);
     expect(status()).toContain(label);
+  });
+
+  it("a recent drop reads as reconnecting, a long one as disconnected", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000_000);
+      render(<ActivityStrip state={{ ...base, connected: false, reconnectingSince: 1_000_000 }} />);
+      expect(status()).toContain("Reconnecting… · activity unknown");
+      act(() => vi.advanceTimersByTime(16_000));
+      expect(status()).toContain("Disconnected · activity unknown");
+    } finally { vi.useRealTimers(); }
   });
 
   it("Disconnected and authentication states never claim idle or live background work", () => {

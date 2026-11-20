@@ -313,6 +313,97 @@ describe("acknowledged workspace restoration", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("does not call a socket dead while a switch's big answer is still arriving", () => {
+    vi.useFakeTimers();
+    refreshedTab(main.root);
+    try {
+      const { result, unmount } = renderHook(() => useAgent());
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      const live = mockWs!;
+      act(() => result.current.switchWorkspace(side.root, side.id));
+      // The acknowledgement queues behind a multi-megabyte snapshot on a phone link.
+      live.suppressProbeAck = true;
+      act(() => vi.advanceTimersByTime(30000));
+      expect(result.current.state.connected).toBe(true);
+      expect(live.readyState).toBe(MockWebSocket.OPEN);
+      act(() => live.receive(snapshot("workspace_switched", side)));
+      expect(result.current.state.workspace?.id).toBe(side.id);
+      expect(result.current.state.switching).toBe(false);
+      // Answered: a socket that then stays silent is half-open again, detected as before.
+      act(() => vi.advanceTimersByTime(10000));
+      expect(result.current.state.connected).toBe(false);
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("counts any frame, not only the acknowledgement, as proof the socket is alive", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, unmount } = renderHook(() => useAgent());
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      const live = mockWs!;
+      live.suppressProbeAck = true;
+      for (let i = 0; i < 6; i++) {
+        act(() => vi.advanceTimersByTime(4000));
+        act(() => live.receive({ type: "structured_appearance" }));
+      }
+      expect(result.current.state.connected).toBe(true);
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("gives a touch screen a longer probe grace than a desktop", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      const { result, unmount } = renderHook(() => useAgent());
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      mockWs!.suppressProbeAck = true;
+      act(() => vi.advanceTimersByTime(15000));
+      expect(result.current.state.connected).toBe(true);
+      act(() => vi.advanceTimersByTime(6000));
+      expect(result.current.state.connected).toBe(false);
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("asks again for the project a dropped socket was switching to, not the one left", () => {
+    vi.useFakeTimers();
+    refreshedTab(main.root);
+    try {
+      const { result, unmount } = renderHook(() => useAgent());
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      act(() => result.current.switchWorkspace(side.root, side.id));
+      act(() => mockWs!.disconnect(1006));
+      expect(result.current.state.connected).toBe(false);
+      expect(result.current.state.reconnectingSince).toBeTypeOf("number");
+      act(() => vi.advanceTimersByTime(1500));
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      expect(frames()).toEqual([{ type: "switch_workspace", root: side.root, id: side.id }]);
+      act(() => mockWs!.receive(snapshot("workspace_switched", side)));
+      expect(result.current.state.workspace?.id).toBe(side.id);
+      expect(stored()).toEqual({ root: side.root, id: side.id });
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("lands on a project it opened when the socket drops before the answer", () => {
+    vi.useFakeTimers();
+    refreshedTab(main.root);
+    const beta = { root: "/beta", name: "beta", activity: "idle" };
+    try {
+      const { result, unmount } = renderHook(() => useAgent());
+      act(() => { mockWs!.open(); mockWs!.receive(snapshot("hello", main)); });
+      act(() => result.current.openProject(beta.root));
+      act(() => mockWs!.disconnect(1006));
+      act(() => vi.advanceTimersByTime(1500));
+      // The server opened it all the same: it is in the list the reconnect is told about.
+      act(() => { mockWs!.open(); mockWs!.receive({ ...snapshot("hello", main), workspaces: [main, side, beta] }); });
+      expect(frames()).toEqual([{ type: "switch_workspace", root: beta.root }]);
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("never replays an unacknowledged prompt after a connection drop", () => {
     vi.useFakeTimers();
     refreshedTab(side.root, side.id);
