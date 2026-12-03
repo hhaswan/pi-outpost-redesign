@@ -295,6 +295,14 @@ capability.
 - **WHEN** the selected file has been displayed successfully
 - **THEN** the active composer has a removable attachment for it — the file's path for text and PDFs, the image bytes for an image
 
+#### Scenario: DownloadOriginalFromPreview
+- **WHEN** the user selects Download original file in the viewer toolbar
+- **THEN** the browser downloads the current workspace file as stored, using the same single-file download as the file tree, even in a read-only workspace
+
+#### Scenario: DownloadOriginalFromReadWarning
+- **WHEN** a file cannot be read for text preview and the viewer displays the read warning
+- **THEN** the warning keeps the reason visible and offers Download original file directly, without requiring the tree menu
+
 #### Scenario: WordDownloadOfferedForText
 - **WHEN** a text file is displayed in the viewer
 - **THEN** an action to download it as a Word document is available

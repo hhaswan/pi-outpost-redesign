@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { FileViewer } from "./FileViewer";
 import type { GitDiffState, OpenFile } from "../useAgent";
 import { editorElement, editorText, typeInEditor } from "./codeEditorTesting";
@@ -64,9 +64,33 @@ describe("FileViewer", () => {
       expect(screen.getByText("loading…")).toBeInTheDocument();
     });
 
-    it("surfaces a read error instead of an empty pane", () => {
-      setup({ file: { status: "error", path: "src/main.ts", message: "Binary file — preview not supported" } });
-      expect(screen.getByText("Binary file — preview not supported")).toBeInTheDocument();
+    describe("original file download", () => {
+      const name = "Download original file";
+      const connection = { serverUrl: "https://files.example", workspace: "project 1", token: "not-in-url" };
+      let downloads: string[];
+
+      beforeEach(() => {
+        downloads = [];
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+          downloads.push(this.href);
+        });
+      });
+      afterEach(() => vi.restoreAllMocks());
+
+      it("DownloadOriginalFromPreview: downloads the stored read-only file from the toolbar", () => {
+        setup({ ...connection, writableRoot: null });
+        fireEvent.click(within(screen.getByTestId("file-viewer-toolbar")).getByRole("button", { name }));
+        expect(downloads).toEqual(["https://files.example/files/download?path=src%2Fmain.ts&workspace=project%201"]);
+      });
+
+      it("DownloadOriginalFromReadWarning: downloads the unreadable file directly from its warning", () => {
+        const message = "Binary file — preview not supported";
+        setup({ ...connection, file: { status: "error", path: "docs/report #2.bin", message } });
+        const warning = within(screen.getByRole("alert"));
+        expect(warning.getByText(message)).toBeVisible();
+        fireEvent.click(warning.getByRole("button", { name }));
+        expect(downloads).toEqual(["https://files.example/files/download?path=docs%2Freport%20%232.bin&workspace=project%201"]);
+      });
     });
 
     it("cache-busts an image when its raw preview revision changes", () => {

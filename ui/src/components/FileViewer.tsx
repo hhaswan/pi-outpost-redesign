@@ -17,6 +17,7 @@ import { HtmlPageFrame } from "./HtmlPageFrame";
 import type { LoadFile } from "../util/htmlPage";
 import { SplitDiffBlock } from "./DiffBlocks";
 import { diffLines } from "../util/diff";
+import { downloadEntries } from "../util/download";
 import { isDrawioFile, isImageFile, isPdfFile, rawFileUrl, resolveRelativeHref } from "../util/workspacePath";
 import { normalizeMathDelimiters } from "../util/markdownMath";
 import { MarkdownPre } from "./Mermaid";
@@ -234,6 +235,7 @@ export function FileViewer({
   const lastSubmitted = useRef<string | null>(null);
 
   const loaded = file.status === "loaded" ? file : null;
+  const downloadOriginal = () => downloadEntries({ serverUrl, token, workspace }, [file.path], { singleFile: true });
   const markdown = loaded !== null && isMarkdown(file.path);
   // Opened in the poster editor (PosterFrame), where its texts and pictograms are retouched.
   const poster = loaded !== null && isPoster(file.path);
@@ -1001,6 +1003,9 @@ export function FileViewer({
           <span className="max-md:sr-only">{file.path}</span>
           {unsaved && <span className="ml-1 text-amber-500">●</span>}
         </span>
+        <button type="button" onClick={downloadOriginal} title="Download original file" aria-label="Download original file" className={TOOLBAR_EXPORT}>
+          ⤓ download
+        </button>
         {/* Offered whatever the view mode and whatever the writable zone says: it
             exports the document rather than the view, and produces a download
             rather than a workspace write. Not offered for an image or a PDF (there
@@ -1172,7 +1177,12 @@ export function FileViewer({
           <div className="p-4 text-sm text-zinc-400 dark:text-zinc-600">loading…</div>
         )}
         {file.status === "error" && !image && !pdf && (
-          <div className="p-4 text-sm text-red-600 dark:text-red-400">{file.message}</div>
+          <div role="alert" className="p-4 text-sm text-red-600 dark:text-red-400">
+            <p>{file.message}</p>
+            <button type="button" onClick={downloadOriginal} className="mt-2 underline underline-offset-2">
+              Download original file
+            </button>
+          </div>
         )}
         {/* Keyed on `edit`, not `loaded`: the post-save file_changed refetch flips the file
             to "loading" for a moment and must not unmount the editor (focus/caret loss) */}
