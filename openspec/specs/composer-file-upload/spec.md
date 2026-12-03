@@ -30,7 +30,9 @@ prompt already carries it, nothing would reference the copy, and a write the use
 is not a free one. An image beyond that limit SHALL be copied into the workspace and attached as a
 path reference rather than refused.
 
-A text file within the inline text limit SHALL continue to be attached as inline text, without
+Markdown documents (`.md`, `.markdown`, or `text/markdown`) SHALL be uploaded and attached by path, even below the inline limit.
+
+Any other text file within the inline text limit SHALL continue to be attached as inline text, without
 being copied into the workspace. A text file beyond that limit but within the maximum upload size
 SHALL be copied into the workspace and attached as a path reference, since the agent reads a path
 without the prompt paying for the content.

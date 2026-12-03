@@ -59,6 +59,7 @@ export type DroppedFileKind = "image" | "extraction-tool" | "inline-text" | "uns
 
 export function classifyDroppedFile(file: File): DroppedFileKind {
   if (file.type.startsWith("image/")) return "image";
+  if (/\.(md|markdown)$/i.test(file.name) || file.type.split(";", 1)[0] === "text/markdown") return "extraction-tool";
   if (file.type === "application/pdf" || isPdfFile(file.name) || hasPathExtractionTool(file.name)) return "extraction-tool";
   if (file.size <= MAX_TEXT_FILE_BYTES) return "inline-text";
   // Too big for the prompt, but the agent reads a path perfectly well — and a

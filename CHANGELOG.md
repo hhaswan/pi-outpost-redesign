@@ -14,6 +14,8 @@ Changes in this fork on top of upstream 0.62.0. Not published to npm: deploy wit
 
 ### Added
 
+- Markdown files picked or dropped into the composer stay file attachments. The chat contains the uploaded path, not the Markdown body.
+
 - **HTTPS with a local CA.** `pi-outpost tls init|renew` creates a CA and a server certificate
   with `openssl`, kept outside the repository in `~/.config/pi-outpost/tls` (keys `0600`; the
   CA key is never read by the server). Public `/ca`, `/ca.crt` and `/ca.mobileconfig` pages

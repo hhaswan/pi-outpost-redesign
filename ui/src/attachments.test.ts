@@ -97,6 +97,18 @@ describe("classifyDroppedFile", () => {
 // filesToAttachments
 // ---------------------------------------------------------------------------
 describe("filesToAttachments", () => {
+  it.each([["notes.md", "text/plain"], ["NOTES.MD", ""], ["notes.markdown", ""], ["notes", "text/markdown"]])(
+    "attaches Markdown %s (%s) by path, not as chat text", async (name, type) => {
+      const file = new File(["# File body"], name, { type });
+      const upload = stubUpload();
+      const { attachments, errors } = await filesToAttachments([file], upload);
+      expect(errors).toEqual([]);
+      expect(needsUpload(file)).toBe(true);
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(composePrompt("", attachments)).toBe(`@uploads/${name}`);
+    },
+  );
+
   it("converts image files to image attachments", async () => {
     const file = sized("screenshot.png", "image/png", 1024, "fake-png");
 
