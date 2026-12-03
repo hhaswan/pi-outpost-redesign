@@ -82,8 +82,8 @@ try{
  observer=connect(server.wsUrl());await observer.waitFor('hello');
  observer.send({type:'close_project',root:other});
  await observer.waitFor(m=>m.type==='workspace_activity'&&!m.workspaces.some(w=>w.root===other));
- // Closing moved tab B and re-saved its selection: point it back at the closed project.
- await tabB.evaluate(b=>{sessionStorage.setItem('probe:forbid','[]');const k=Object.keys(sessionStorage).find(k=>k.startsWith('pi-outpost:workspace:v2:'));sessionStorage.setItem(k,JSON.stringify({root:b,id:b}));},other);
+ // Seed the new document before startup. The old tab can still receive the close notification.
+ await tabB.addInitScript(b=>{sessionStorage.setItem('probe:forbid','[]');const k=Object.keys(sessionStorage).find(k=>k.startsWith('pi-outpost:workspace:v2:'));sessionStorage.setItem(k,JSON.stringify({root:b,id:b}));},other);
  await tabB.reload();
  await shows(tabB,'DEFAULT-PROJECT-TEXT');
  await tabB.getByText(/no longer available|Could not restore/).first().waitFor({timeout:15000});
