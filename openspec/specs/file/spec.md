@@ -301,7 +301,7 @@ capability.
 
 #### Scenario: DownloadOriginalFromReadWarning
 - **WHEN** a file cannot be read for text preview and the viewer displays the read warning
-- **THEN** the warning keeps the reason visible and offers Download original file directly, without requiring the tree menu
+- **THEN** the warning keeps the reason visible, and the viewer offers Download original file only in its toolbar
 
 #### Scenario: WordDownloadOfferedForText
 - **WHEN** a text file is displayed in the viewer

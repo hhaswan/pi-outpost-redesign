@@ -83,12 +83,13 @@ describe("FileViewer", () => {
         expect(downloads).toEqual(["https://files.example/files/download?path=src%2Fmain.ts&workspace=project%201"]);
       });
 
-      it("DownloadOriginalFromReadWarning: downloads the unreadable file directly from its warning", () => {
+      it("DownloadOriginalFromReadWarning: downloads the unreadable file only from the toolbar", () => {
         const message = "Binary file — preview not supported";
         setup({ ...connection, file: { status: "error", path: "docs/report #2.bin", message } });
         const warning = within(screen.getByRole("alert"));
         expect(warning.getByText(message)).toBeVisible();
-        fireEvent.click(warning.getByRole("button", { name }));
+        expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+        fireEvent.click(within(screen.getByTestId("file-viewer-toolbar")).getByRole("button", { name }));
         expect(downloads).toEqual(["https://files.example/files/download?path=docs%2Freport%20%232.bin&workspace=project%201"]);
       });
     });

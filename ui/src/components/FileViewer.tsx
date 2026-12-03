@@ -1179,9 +1179,6 @@ export function FileViewer({
         {file.status === "error" && !image && !pdf && (
           <div role="alert" className="p-4 text-sm text-red-600 dark:text-red-400">
             <p>{file.message}</p>
-            <button type="button" onClick={downloadOriginal} className="mt-2 underline underline-offset-2">
-              Download original file
-            </button>
           </div>
         )}
         {/* Keyed on `edit`, not `loaded`: the post-save file_changed refetch flips the file
