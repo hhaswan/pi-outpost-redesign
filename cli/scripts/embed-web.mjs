@@ -95,6 +95,8 @@ async function walk(dir, logicalDir, base, out, expectedDirectory) {
   const entries = await readdir(dir);
   if (!(await directoryIsStable(dir, logicalDir, base, expectedDirectory))) return;
   for (const entry of entries) {
+    // Disk serving negotiates these sidecars. The embedded map stores its own variants.
+    if (/\.(?:css|m?js)\.(?:br|gz)$/.test(entry)) continue;
     const abs = join(dir, entry);
     const logicalAbs = join(logicalDir, entry);
     const flags = process.platform === "win32" ? "r" : fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW;

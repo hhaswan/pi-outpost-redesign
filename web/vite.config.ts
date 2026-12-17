@@ -1,6 +1,10 @@
 
 import react from '@vitejs/plugin-react'
+import { writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { brotliCompress, constants, gzip } from 'node:zlib'
 import { defineConfig } from 'vite'
 
 // Dev backend port; override with PI_OUTPOST_PORT when the server runs elsewhere.
@@ -30,7 +34,26 @@ const vendorGroups = [
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'outpost-precompressed-web-assets',
+    apply: 'build',
+    async writeBundle({ dir }, bundle) {
+      if (!dir) return
+      const brotli = promisify(brotliCompress)
+      const gzipAsync = promisify(gzip)
+      for (const output of Object.values(bundle)) {
+        if (!/\.(?:css|m?js)$/.test(output.fileName)) continue
+        const bytes = Buffer.from(output.type === 'chunk' ? output.code : output.source)
+        const [br, gz] = await Promise.all([
+          brotli(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } }),
+          gzipAsync(bytes, { level: 9 }),
+        ])
+        const file = path.join(dir, output.fileName)
+        if (br.length < bytes.length) await writeFile(`${file}.br`, br)
+        if (gz.length < bytes.length) await writeFile(`${file}.gz`, gz)
+      }
+    },
+  }],
   build: {
     rollupOptions: {
       // The application, and the poster editor frame the file viewer hosts.

@@ -51,6 +51,17 @@ Content-hashed assets remain immutable and the application shell must revalidate
 - **AND** a validator for another representation does not match
 - **AND** hashed assets remain immutable and the application shell revalidates
 
+### Requirement: NegotiateCompressedDiskAssets
+
+The server SHALL negotiate Brotli and gzip sidecars for built JavaScript and CSS when serving the web build from disk. It SHALL preserve the disk cache policy, vary by Accept-Encoding, and support conditional requests for the selected file.
+
+#### Scenario: DiskAssetsNegotiateEncoding
+- **GIVEN** a disk-served JavaScript asset with smaller Brotli and gzip sidecars
+- **WHEN** a client requests the asset with each supported encoding
+- **THEN** the server returns the matching representation, with an encoding-specific ETag and Vary header on both successful and 304 responses
+- **AND** HEAD reports the selected representation's length and an identity request returns the original file
+- **AND** a sidecar is available through negotiation only
+
 ### Requirement: RunInItsOwnWindow
 
 An installed app SHALL open the interface in its own window, at the interface's own start URL, carrying the app's name and icon rather than a browser tab's. The installed window SHALL be the same interface, connecting to the same server, with the same session history: installation changes where the interface runs, never what it is.

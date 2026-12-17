@@ -62,6 +62,13 @@ test("a web app manifest is inlined as a manifest, not as an opaque stream", asy
   assert.equal(entries["/manifest.webmanifest"].type, "application/manifest+json");
 });
 
+test("disk sidecars are not published as separate embedded URLs", async (t) => {
+  const script = "export const value = 1;\n".repeat(100);
+  const entries = await inline({ "app.js": script, "app.js.br": "disk variant", "app.js.gz": "disk variant" }, t);
+  assert.deepEqual(Object.keys(entries), ["/app.js"]);
+  assert.equal(brotliDecompressSync(Buffer.from(entries["/app.js"].br, "base64")).toString(), script);
+});
+
 test("an extension nothing claims is still served, as an opaque stream", async (t) => {
   // The fallback is deliberate — an unknown asset must still be served — and this
   // pins it so the manifest assertion above means something.
