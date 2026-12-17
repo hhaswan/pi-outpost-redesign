@@ -45,11 +45,14 @@ function accepts(encoding: Encoding, weights: Map<string, number>): number {
     : (weights.get("*") ?? 0));
 }
 
-export function embeddedWebResponder(assets: Record<string, EmbeddedAsset>) {
+export function embeddedWebResponder(
+  assets: Record<string, EmbeddedAsset>,
+  previous?: (reply: FastifyReply, url: string) => FastifyReply | undefined,
+) {
   const prepared = new Map(Object.entries(assets).map(([url, asset]) => [url, prepareAsset(asset)]));
   return (reply: FastifyReply, url: string) => {
     const asset = prepared.get(url);
-    if (!asset) return reply.code(404).send("Not found");
+    if (!asset) return previous?.(reply, url) ?? reply.code(404).send("Not found");
 
     appendVary(reply, "Accept-Encoding");
     const weights = encodingWeights(reply.request.headers["accept-encoding"]);
