@@ -115,7 +115,7 @@ test("an extension directory added through the resource manager is loaded, then 
 
   // The end of the chain: the extension ran and registered its command, so the
   // composer offers it. Nothing short of a real session rebuild produces this.
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.click();
   await composer.fill("/e2e-added");
   await expect(page.getByText("Added through Settings")).toBeVisible();
@@ -159,13 +159,15 @@ test("repository states stay correlated through rapid actions and changing inven
     browserSocket = socket;
     const server = socket.connectToServer();
     server.onMessage((message) => {
-      socket.send(message);
+      let type: string | undefined;
       try {
-        if (["hello", "workspace_switched"].includes(JSON.parse(String(message)).type)) {
-          socket.send(JSON.stringify({ type: "agent_resource_inventory", inventory }));
-        }
+        type = JSON.parse(String(message)).type;
       } catch {
         // Binary and non-JSON traffic still belongs to the real server.
+      }
+      if (type !== "agent_resource_inventory") socket.send(message);
+      if (type === "hello" || type === "workspace_switched" || type === "session_replaced" || type === "agent_resource_inventory") {
+        socket.send(JSON.stringify({ type: "agent_resource_inventory", inventory }));
       }
     });
     socket.onMessage((message) => {

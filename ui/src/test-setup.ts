@@ -7,6 +7,13 @@ import { preloadCodeEditor } from "./components/lazyCodeEditor";
 // as the click that opens it, as it does in the app once preloaded.
 await preloadCodeEditor();
 
+// The lazy panels (file viewer, terminal, analysis, managers) are *not* preloaded
+// here. Loading them for every test file would import their whole graph before a
+// test file's own `vi.mock` is registered, and a test that mocks something inside
+// one of them (DrawioFrame, DrawioPainter, the docx writer) would silently get the
+// real module. The test files that render those panels preload them themselves —
+// see `preloadPanels()` in App.test.tsx and SettingsMenu.test.tsx.
+
 // jsdom implements no layout, so it ships no scrollIntoView. Components that keep a
 // selected row in view call it on every selection change; without this they throw
 // during render and the test reports a crash rather than the behaviour it asked about.

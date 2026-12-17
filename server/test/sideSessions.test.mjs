@@ -350,6 +350,20 @@ test("a conversation live in one session cannot be opened in another, and the li
   side.send({ type: "switch_workspace", root, id: switched.workspace.id });
   const sideNow = await next(side, (m) => m.type === "workspace_switched");
   assert.ok(JSON.stringify(sideNow.items).includes("ok: side conversation"), "the side session still shows its own");
+
+  // SelectingAHeldConversationNavigatesToItsWriter: repeat before and after binding.
+  const pick = { type: "switch_session", path: mainConversation.path, followHolder: true };
+  const othersAt = main.received.length;
+  for (const count of [2, 1]) {
+    const landed = next(side, (m) => ["workspace_switched", "error", "session_replaced"].includes(m.type));
+    for (let i = 0; i < count; i++) side.send(pick);
+    const snapshot = await landed;
+    assert.equal(snapshot.type, "workspace_switched", snapshot.message);
+    assert.equal(snapshot.sessionId, hello.sessionId);
+    assert.equal(snapshot.workspace.id, root);
+    assert.ok(JSON.stringify(snapshot.items).includes("ok: main conversation"));
+  }
+  assert.ok(!main.received.slice(othersAt).some((m) => ["workspace_switched", "session_replaced"].includes(m.type)));
 });
 
 test("Settings applied from the project reach its side session, which keeps its conversation", async (t) => {

@@ -58,7 +58,7 @@ export function ContentSearchPanel({ query, onQueryChange, search, onSearch, onO
           onClick={onClose}
           title="Back to the file tree"
           aria-label="Close the search"
-          className="rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400"
+          className="rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-400"
         >
           ×
         </button>
@@ -70,7 +70,7 @@ export function ContentSearchPanel({ query, onQueryChange, search, onSearch, onO
             <li key={path}>
               <div className="flex items-baseline gap-1 px-1 text-xs font-medium text-zinc-700 dark:text-zinc-300" title={path}>
                 <span className="min-w-0 truncate">{path}</span>
-                <span className="shrink-0 text-zinc-400 dark:text-zinc-600">{hits.length}</span>
+                <span className="shrink-0 text-zinc-600 dark:text-zinc-400">{hits.length}</span>
               </div>
               <ul>
                 {hits.map((hit) => (
@@ -81,7 +81,7 @@ export function ContentSearchPanel({ query, onQueryChange, search, onSearch, onO
                       aria-label={`${path}, ${hit.kind === "line" ? `line ${hit.line}` : `page ${hit.page}`}`}
                       className="flex w-full gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
                     >
-                      <span className="w-10 shrink-0 text-right tabular-nums text-zinc-400 dark:text-zinc-600">
+                      <span className="w-10 shrink-0 text-right tabular-nums text-zinc-600 dark:text-zinc-400">
                         {hit.kind === "line" ? hit.line : `p. ${hit.page}`}
                       </span>
                       <span className="min-w-0 break-words font-mono text-zinc-600 dark:text-zinc-400">

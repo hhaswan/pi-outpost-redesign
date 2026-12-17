@@ -649,7 +649,7 @@ function EnrichmentDetail({
   ].filter(Boolean);
 
   return (
-    <details className="mt-1 text-[11px]" data-testid="structured-enrichment">
+    <details className="mt-1 text-xs" data-testid="structured-enrichment">
       <summary className="cursor-pointer text-zinc-500 dark:text-zinc-400">{counted.join(", ")}</summary>
       <dl className="mt-1 grid grid-cols-[auto_auto_1fr] gap-x-2 gap-y-0.5">
         {claims.map(([claim, name, value], index) => (
@@ -839,7 +839,7 @@ function TableView({
           the filter, as the diagram's key is — what a reader reads a colour from
           is what they switch. */}
       {rolesPresent.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px]" data-testid="table-role-key">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" data-testid="table-role-key">
           {rolesPresent.map((role) => {
             const off = hidden.has(filterKey("role", role));
             return (
@@ -909,7 +909,7 @@ function TableView({
                     colSpan={data.columns.length}
                     style={{ paddingLeft: `${0.5 + (depth - 1) * 0.75}rem` }}
                     className={`border border-zinc-200 bg-zinc-50 py-1 text-left font-semibold dark:border-zinc-800 dark:bg-zinc-900 ${
-                      depth === 1 ? "text-xs" : "text-[11px] font-medium"
+                      depth === 1 ? "text-xs" : "text-xs font-medium"
                     } ${role === "removed" ? "line-through" : ""}`}
                   >
                     {heading}
@@ -1617,7 +1617,7 @@ export function StructuredExchangeDocument({ envelope, source, rawOutput, dispat
         // profile that looks like a URL is not thereby a link.
         <p className="text-xs text-zinc-500" data-testid="structured-profile">
           Vocabulary: <span className="font-mono">{described.profile}</span>
-          <span className="ml-1 text-zinc-400">— names what the kinds and attributes mean; not resolved here</span>
+          <span className="ml-1 text-zinc-600">— names what the kinds and attributes mean; not resolved here</span>
         </p>
       )}
 
@@ -1659,7 +1659,7 @@ export function StructuredExchangeDocument({ envelope, source, rawOutput, dispat
               {kind}
             </span>
           ))}
-          <span className="ml-1 text-zinc-400">— declared by the producer; nothing is inferred about what is missing</span>
+          <span className="ml-1 text-zinc-600">— declared by the producer; nothing is inferred about what is missing</span>
         </p>
       )}
 
@@ -1947,7 +1947,7 @@ export function StructuredExchangeDocument({ envelope, source, rawOutput, dispat
       )}
       {showExport && mermaid !== undefined && (
         <div>
-          <p className="mb-1 text-[11px] text-zinc-500">
+          <p className="mb-1 text-xs text-zinc-500">
             Derived from the structured data above. It is an export, not the source.
           </p>
           <pre data-testid="structured-derived-export" className="overflow-x-auto rounded bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
@@ -1964,7 +1964,7 @@ export function StructuredExchangeDocument({ envelope, source, rawOutput, dispat
               thing the card did not show. Not the raw output either: that is
               what the tool wrote for the model, and the envelope never reaches
               the model at all. */}
-          <p className="mb-1 text-[11px] text-zinc-500">
+          <p className="mb-1 text-xs text-zinc-500">
             The validated document this view is drawn from. It is not sent to the model.
           </p>
           <pre data-testid="structured-envelope" className="max-h-80 overflow-auto rounded bg-zinc-100 p-2 text-xs dark:bg-zinc-800">

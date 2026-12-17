@@ -120,6 +120,7 @@ export type OpenFile =
       saveError?: { message: string; conflict: boolean };
       /** Created from the tree just now: the viewer opens straight into edit mode. */
       justCreated?: boolean;
+      readOnly?: true;
       /**
        * Why this file failed the structured-exchange schema it declares, from the
        * reference validator. Present only for a document that claims the contract
@@ -369,8 +370,18 @@ export interface AgentState {
    * existed. Read only by the embedded app; the standalone one ignores it.
    */
   embedWorkspaceControls: EmbedWorkspaceControls;
-  /** A switch is in flight: the conversation fades rather than emptying. */
+  /** A switch is in flight: the conversation it is leaving is taken off screen. */
   switching: boolean;
+  /**
+   * What the switch in flight is opening, when the client knows it.
+   *
+   * The header and the pane name the destination while it loads, rather than
+   * leaving the conversation being left behind on screen under its old title: a
+   * switch that takes tens of seconds was indistinguishable from one that had not
+   * started, and a reader acting on what was still displayed was acting on the
+   * wrong session. `null` for a project switch, which names no conversation.
+   */
+  switchTarget: { path?: string; name: string | null } | null;
   /**
    * A new tab with no saved selection: show the start screen, not the conversation
    * of the project this tab happened to connect to, until the user picks one.
@@ -495,6 +506,10 @@ export interface AgentState {
   previewRevision: number;
   /** Writable zone in the file browser; see SessionSnapshot.writableRoot. */
   writableRoot?: string | null;
+  /** Absolute directory file-browser paths are relative to; see SessionSnapshot.root. */
+  root?: string;
+  /** Native path separator on the server; see SessionSnapshot.pathSeparator. Wire paths still use "/". */
+  pathSeparator?: "/" | "\\";
   /** The Word template the export can write into; see SessionSnapshot.docxTemplate. */
   docxTemplate?: string;
   /** Which providers can answer; drives the onboarding screen. Never carries a key. */
@@ -555,6 +570,17 @@ export interface AgentState {
   /** Why git is unavailable, when it is. Null whenever it is available. */
   gitUnavailable: GitUnavailable | null;
   gitStatus: GitStatusState | null;
+  /**
+   * The last git failure that belongs to no pane of its own, with how many times it
+   * repeated.
+   *
+   * One notice rather than one bubble per failure, and outside the transcript: a
+   * workspace with no repository answered every status refresh with the same
+   * `fatal: not a git repository`, and the conversation grew seventeen identical
+   * red lines every eight seconds. The count is kept so a repeating failure still
+   * reads as repeating instead of as one stale line.
+   */
+  gitNotice: { message: string; count: number } | null;
   /** Worktree-vs-HEAD contents for the viewer's diff toggle. */
   gitDiff: GitDiffState | null;
   gitBaseline: GitBaselineState | null;
@@ -589,6 +615,7 @@ const initialState: AgentState = {
   workspaceLocked: false,
   embedWorkspaceControls: "settings",
   switching: false,
+  switchTarget: null,
   startScreen: false,
   recentSessions: null,
   agentStarting: false,
@@ -661,6 +688,7 @@ const initialState: AgentState = {
   gitUnavailable: null,
   credentials: null,
   gitStatus: null,
+  gitNotice: null,
   gitDiff: null,
   gitBaseline: null,
   gitLog: null,
@@ -671,7 +699,7 @@ const initialState: AgentState = {
 
 type Action =
   | { type: "connected" }
-  | { type: "workspace_switching" }
+  | { type: "workspace_switching"; target?: { path?: string; name: string | null } }
   | { type: "start_screen"; shown: boolean }
   | { type: "pi_package_update_started"; requestId: string; source: string }
   | { type: "pi_package_lookup_started"; requestId: string; name: string; version?: string; scope: PiPackageScope }
@@ -705,6 +733,7 @@ type Action =
   | { type: "content_search_started"; query: string; requestId: string }
   | { type: "content_search_cleared" }
   | { type: "session_search_started"; query: string; requestId: string }
+  | { type: "session_renamed"; path: string; name: string }
   | { type: "history_load_started" }
   | { type: "history_loaded"; items: ChatItem[]; remaining: number }
   | { type: "history_load_failed"; message: string }
@@ -802,6 +831,10 @@ function applySnapshot(state: AgentState, message: ServerMessage & { sessionId: 
   )
     return state;
   const current = message.models.find((m) => `${m.provider}/${m.id}` === message.model);
+  const sameConversationRefresh = message.type === "session_replaced" &&
+    message.sessionId === state.sessionId &&
+    (message.workspace ? workspaceKey(message.workspace) : null) ===
+      (state.workspace ? workspaceKey(state.workspace) : null);
   return {
     ...state,
     replyConformance: {},
@@ -825,6 +858,7 @@ function applySnapshot(state: AgentState, message: ServerMessage & { sessionId: 
     mcpManagerOpen: false,
     restartNeeded: message.restartNeeded ?? [],
     connected: true,
+    authRequired: false,
     brandingReady: true,
     workspace: message.workspace ?? null,
     workspaces: message.workspaces ?? [],
@@ -839,6 +873,7 @@ function applySnapshot(state: AgentState, message: ServerMessage & { sessionId: 
     // embed offers, and saying nothing has to mean the interface it always had.
     embedWorkspaceControls: message.embedWorkspaceControls ?? "settings",
     switching: false,
+    switchTarget: null,
     branding: message.branding,
     sessionId: message.sessionId,
     sessionName: message.sessionName ?? null,
@@ -875,10 +910,11 @@ function applySnapshot(state: AgentState, message: ServerMessage & { sessionId: 
     errors: [],
     contextUsage: message.contextUsage ?? null,
     isCompacting: false,
-    // The old session's extensions (and any dialogs/toasts/status/widgets they
-    // set) are gone once the session is replaced — nothing survives a switch.
+    // Old dialog handlers and status widgets are gone when the runtime is replaced.
     dialogQueue: [],
-    notifications: [],
+    // A refresh of the same conversation can race a toast sent by its agent.
+    // Preserve its existing timer and clear it when the client leaves the conversation.
+    notifications: sameConversationRefresh ? state.notifications : [],
     statuses: {},
     widgets: {},
     extensionTitle: undefined,
@@ -890,9 +926,13 @@ function applySnapshot(state: AgentState, message: ServerMessage & { sessionId: 
     directoryRequests: {},
     fileOperation: null,
     writableRoot: message.writableRoot,
+    root: message.root,
+    pathSeparator: message.pathSeparator,
     docxTemplate: message.docxTemplate,
     gitAvailable: message.gitAvailable === true,
     gitUnavailable: message.gitUnavailable ?? null,
+    // A failure of the binding being replaced says nothing about the new one.
+    gitNotice: null,
     credentials: message.credentials ?? null,
     extensionPaths: message.extensionPaths ?? null,
     configuredExtensionPaths: message.configuredExtensionPaths ?? [],
@@ -958,6 +998,38 @@ function followMoves(state: AgentState, moves: readonly [from: string, to: strin
   };
 }
 
+/**
+ * Fold a session list reply into the one on screen, by path.
+ *
+ * Two sources describe the same conversations — pi-outpost's own index and a scan
+ * of the CLI's transcripts — and they answer in either order. The index knows a
+ * session's name and how many messages it holds; a transcript scan derives a title
+ * from the first message and may carry neither. A reply that says nothing about a
+ * field is not a reply that the field became unknown, so what is already displayed
+ * is kept rather than replaced by the weaker source. Titles were visibly changing
+ * between two loads of the same list, and message counts disappearing, for exactly
+ * this reason.
+ *
+ * Renames are not affected: `renameSession` writes the new name (or its removal)
+ * into the list it holds at once, so there is no older name here to resurrect.
+ */
+function mergeSessionList<T extends SessionSummary>(previous: readonly T[] | null, incoming: T[]): T[] {
+  if (previous === null || previous.length === 0) return incoming;
+  const held = new Map(previous.map((session) => [session.path, session]));
+  return incoming.map((session) => {
+    const before = held.get(session.path);
+    if (before === undefined) return session;
+    return {
+      ...session,
+      ...(session.name === undefined && before.name !== undefined ? { name: before.name } : {}),
+      ...(session.messageCount === undefined && before.messageCount !== undefined
+        ? { messageCount: before.messageCount }
+        : {}),
+      ...(session.firstMessage === "" && before.firstMessage !== "" ? { firstMessage: before.firstMessage } : {}),
+    };
+  });
+}
+
 function reduce(state: AgentState, action: Action): AgentState {
   if (action.type === "set_mcp_manager_open") return { ...state, mcpManagerOpen: action.open };
   if (action.type === "cli_bridge_started") return { ...state, cliBridge: { ...state.cliBridge, requestId: action.requestId, loading: true, error: undefined, submitted: undefined } };
@@ -965,9 +1037,10 @@ function reduce(state: AgentState, action: Action): AgentState {
   if (action.type === "mcp_management_started") return { ...state, mcpManagement: { ...state.mcpManagement, requestId: action.requestId, loading: true, error: undefined, message: undefined } };
   if (action.type === "connected") {
     const { reconnectingSince: _, ...rest } = state;
-    return { ...rest, connected: true, authRequired: false };
+    // The transport can open before the server checks the browser session.
+    return { ...rest, connected: !state.authRequired };
   }
-  if (action.type === "workspace_switching") return { ...state, switching: true };
+  if (action.type === "workspace_switching") return { ...state, switching: true, switchTarget: action.target ?? null };
   if (action.type === "start_screen") return { ...state, startScreen: action.shown };
   if (action.type === "pi_package_update_started") {
     return { ...state, piPackageUpdate: { requestId: action.requestId, source: action.source, status: "pending" } };
@@ -977,11 +1050,28 @@ function reduce(state: AgentState, action: Action): AgentState {
     return { ...state, piPackageLookup: { ...lookup, status: "pending" } };
   }
   if (action.type === "pi_package_lookup_closed") return { ...state, piPackageLookup: null };
+  if (action.type === "session_renamed") {
+    // Written into what is on screen as the request goes out, so the merge of the
+    // next list reply has the new name (or its removal) to keep, not the old one.
+    const rename = <T extends SessionSummary>(session: T): T => {
+      if (session.path !== action.path) return session;
+      const { name: _dropped, ...rest } = session;
+      return (action.name === "" ? rest : { ...rest, name: action.name }) as T;
+    };
+    return {
+      ...state,
+      sessions: state.sessions?.map(rename) ?? null,
+      recentSessions: state.recentSessions?.map(rename) ?? null,
+      ...(state.sessionSearch
+        ? { sessionSearch: { ...state.sessionSearch, results: state.sessionSearch.results.map(rename) } }
+        : {}),
+    };
+  }
   if (action.type === "pi_package_change_started") {
     const { type: _type, ...change } = action;
     return { ...state, piPackageChange: { ...change, status: "pending" } };
   }
-  if (action.type === "auth_required") return { ...state, connected: false, switching: false, authRequired: true };
+  if (action.type === "auth_required") return { ...state, connected: false, switching: false, switchTarget: null, authRequired: true };
   if (action.type === "auth_retrying") return { ...state, authRequired: false };
   if (action.type === "login_started") {
     return { ...state, login: { flowId: action.flowId, provider: action.provider, method: action.method, events: [], prompt: null, done: null } };
@@ -1001,7 +1091,9 @@ function reduce(state: AgentState, action: Action): AgentState {
         ? { ...file, pendingSave: undefined, saveError: { message: "Connection lost while saving — try again", conflict: false } }
         : state.openFile;
     const outcome = state.outcome?.status === "loading" ? { ...state.outcome, status: "error" as const, message: "Connection lost while loading Outcome." } : state.outcome;
-    return { ...state, connected: false, switching: false, openFile, outcome,
+    // A switch cannot complete over a socket that is gone: drop the loading pane
+    // rather than leave it over a conversation nobody is still opening.
+    return { ...state, connected: false, switching: false, switchTarget: null, openFile, outcome,
       ...(state.connected || state.reconnectingSince !== undefined ? { reconnectingSince: state.reconnectingSince ?? Date.now() } : {}),
       cliBridge: null,
       subagentManagement: state.subagentManagement ? { ...state.subagentManagement, loading: false, ...(state.subagentManagement.loading ? { error: "Connection lost; the last change may or may not have been saved. Refresh before retrying." } : {}) } : null,
@@ -1427,7 +1519,9 @@ function reduce(state: AgentState, action: Action): AgentState {
       };
     }
     case "workspace_error":
-      return { ...state, switching: false, errors: [...state.errors, message.message] };
+      // The switch did not happen: what is on screen is the session this client still
+      // holds, so it comes back rather than staying hidden behind a loading pane.
+      return { ...state, switching: false, switchTarget: null, errors: [...state.errors, message.message] };
     case "cli_bridge_result":
       if (state.cliBridge?.requestId !== message.requestId) return state;
       return {
@@ -1441,9 +1535,11 @@ function reduce(state: AgentState, action: Action): AgentState {
       if (state.mcpManagement?.requestId !== message.requestId) return state;
       return { ...state, mcpManagement: { ...state.mcpManagement, ...message, loading: false, reloadRequired: message.reloadRequired ?? state.mcpManagement.reloadRequired } };
     case "sessions":
-      return { ...state, sessions: message.sessions };
+      if (message.partial && (!message.sessions.length || state.sessions?.length)) return state;
+      return { ...state, sessions: mergeSessionList(state.sessions, message.sessions) };
     case "recent_sessions":
-      return { ...state, recentSessions: message.sessions };
+      if (message.partial && (!message.sessions.length || state.recentSessions?.length)) return state;
+      return { ...state, recentSessions: mergeSessionList(state.recentSessions, message.sessions) };
     case "session_search_results":
       // Ignore stale answers: the user has typed on since this search was issued
       if (state.sessionSearch?.requestId !== message.requestId) return state;
@@ -1792,6 +1888,7 @@ function reduce(state: AgentState, action: Action): AgentState {
           content: message.content,
           size: message.size,
           mtimeMs: message.mtimeMs,
+          ...(message.readOnly ? { readOnly: true as const } : {}),
           ...(message.documentIssues === undefined ? {} : { documentIssues: message.documentIssues }),
           // The first read of a file opened from a search hit lands on the hit; a refresh does not.
           ...(answersLoad && file.reveal ? { reveal: file.reveal } : {}),
@@ -1927,6 +2024,9 @@ function reduce(state: AgentState, action: Action): AgentState {
       const files: Record<string, GitFileState> = {};
       for (const file of message.files) files[file.path] = file.status;
       const previous = state.gitStatus;
+      // An answer means git is answering again: whatever the last failure claimed is
+      // no longer the current state of things.
+      state = state.gitNotice === null ? state : { ...state, gitNotice: null };
       // A full sweep is authoritative: it is also how a repository that appeared or
       // vanished enters and leaves the list
       if (message.repo === undefined || previous === null) return { ...state, gitStatus: { repos: message.repos, files } };
@@ -1995,7 +2095,14 @@ function reduce(state: AgentState, action: Action): AgentState {
         if (message.requestId !== state.gitLog?.requestId) return state;
         return { ...state, gitLog: { ...state.gitLog, entries: null, error: message.message } };
       }
-      return { ...state, errors: [...state.errors, `git: ${message.message}`] };
+      // Outside the transcript, and one notice however often it repeats — see `gitNotice`.
+      return {
+        ...state,
+        gitNotice: {
+          message: message.message,
+          count: state.gitNotice?.message === message.message ? state.gitNotice.count + 1 : 1,
+        },
+      };
     case "extension_ui_request":
       switch (message.method) {
         case "select":
@@ -2003,7 +2110,12 @@ function reduce(state: AgentState, action: Action): AgentState {
         case "input":
         case "editor":
           return { ...state, dialogQueue: [...state.dialogQueue, message] };
-        case "notify":
+        case "notify": {
+          // One toast per text. An extension that reports the same thing on every
+          // event — and several do, once per file change — stacked a toast per
+          // event over the Work Plan panel. The same text is the same advice; the
+          // stack belongs to the conversation, so deduplication is local.
+          if (state.notifications.some((shown) => shown.message === message.message)) return state;
           return {
             ...state,
             notifications: [
@@ -2011,6 +2123,7 @@ function reduce(state: AgentState, action: Action): AgentState {
               { id: message.id, message: message.message, notifyType: message.notifyType },
             ],
           };
+        }
         case "setStatus": {
           const statuses = { ...state.statuses };
           if (message.statusText === undefined) delete statuses[message.statusKey];
@@ -2094,6 +2207,8 @@ const WS_CLOSE_UNAUTHORIZED = 4401;
  */
 /** A second reveal of the same path within this long is the tail of a double-click. */
 const REVEAL_REPEAT_MS = 1000;
+/** What one socket may subscribe to, as the server caps it (`MAX_DIRECTORY_SUBSCRIPTIONS`). */
+const MAX_DIRECTORY_SUBSCRIPTIONS = 256;
 
 export function useAgent(serverUrl = "", explicitToken?: string, embedded = false, workspaceRoot?: string) {
   const [state, dispatch] = useReducer(reduce, null, () =>
@@ -2225,6 +2340,21 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
   // open, or a manual refresh). From then on the connection-driven effect below
   // keeps the root listed across reconnects and snapshots — see its comment.
   const rootListingRequestedRef = useRef(false);
+  /**
+   * Whether the Files panel is on screen, as the app last said.
+   *
+   * A closed panel displays no directory, so re-listing one answers a question
+   * nobody asked: on a busy project root (`/tmp`) the watcher's notifications
+   * alone had this client pulling a full listing twice a second, for a tree that
+   * was not rendered. What changed while it was closed is remembered instead
+   * (`dirtyDirectoriesRef`) and re-listed once, when it opens.
+   */
+  const [filesPanelOpen, setFilesPanelOpenState] = useState(false);
+  const filesPanelOpenRef = useRef(false);
+  /** The listing paths this socket is subscribed to, as last sent. */
+  const subscribedDirectoriesRef = useRef(new Set<string>());
+  /** Whether this socket has opted into filtered notifications at all. */
+  const directorySubscriptionOptedInRef = useRef(false);
   const terminalListenersRef = useRef(new Map<string, TerminalListeners>());
   const terminalRequestsRef = useRef(new Map<string, {
     message: Extract<ClientMessage, { type: "terminal_open" }>;
@@ -2415,6 +2545,82 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
       if (path !== "") relistDirectory(path);
     }
   }, [relistDirectory, requestDirectory]);
+
+  /**
+   * Tell the server which listings this client is actually showing.
+   *
+   * The server watches every directory that was ever listed and, without a
+   * subscription, tells every client about every one of them. Subscribe for
+   * open previews, diffs and inline file readers first, then for the visible
+   * tree. A closed panel without any readers receives no notifications.
+   *
+   * The first subscribe — an empty set included — is what opts this socket into
+   * filtered notifications, and there is no way back to "tell me everything":
+   * the server caps a socket at 256 paths and ignores a subscribe that would
+   * exceed it. A tree holding more than that keeps the paths it could register
+   * and falls back to the Files panel's own Refresh for the rest, rather than
+   * believing it is subscribed to listings the server never accepted.
+   */
+  const syncDirectorySubscriptions = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    // Opting in is what makes the server filter, and it cannot be undone on this
+    // socket: a client that has never asked for a listing says nothing, so a tab
+    // that never opens the panel keeps the behaviour it always had.
+    if (!rootListingRequestedRef.current) return;
+    const liveDirectories = new Set(Array.from(fileListenersRef.current.keys(), parentDirectory));
+    const openFile = openFileRef.current;
+    if (openFile) liveDirectories.add(parentDirectory(openFile.path));
+    const diffPath = gitDiffPathRef.current;
+    if (diffPath !== null) liveDirectories.add(parentDirectory(diffPath));
+    if (filesPanelOpenRef.current) {
+      for (const path of Object.keys(fileTreeRef.current)) liveDirectories.add(path);
+    }
+    const desired = new Set([...liveDirectories].slice(0, MAX_DIRECTORY_SUBSCRIPTIONS));
+    const subscribed = subscribedDirectoriesRef.current;
+    const added = [...desired].filter((path) => !subscribed.has(path));
+    const removed = [...subscribed].filter((path) => !desired.has(path));
+    if (removed.length > 0) sendMessage({ type: "unsubscribe_directories", paths: removed });
+    if (added.length > 0 || !directorySubscriptionOptedInRef.current) {
+      sendMessage({ type: "subscribe_directories", paths: added });
+      directorySubscriptionOptedInRef.current = true;
+    }
+    subscribedDirectoriesRef.current = desired;
+  }, [sendMessage]);
+
+  /**
+   * The Files panel opened or closed.
+   *
+   * Opening re-lists what the tree holds once. While the panel was closed it
+   * released directories used only by the tree, so their held rows may be stale.
+   */
+  const setFilesPanelOpen = useCallback(
+    (open: boolean) => {
+      if (filesPanelOpenRef.current === open) return;
+      filesPanelOpenRef.current = open;
+      setFilesPanelOpenState(open);
+      if (!open) return;
+      for (const path of Object.keys(fileTreeRef.current)) relistDirectory(path);
+    },
+    [relistDirectory],
+  );
+
+  /**
+   * Keep the subscription in step with what is shown. A snapshot clears the
+   * server's set for this socket (a new project is watched by a new watcher), so
+   * the bookkeeping is reset with the binding rather than carried across it.
+   */
+  const subscriptionIdentityRef = useRef<string | null>(null);
+  useEffect(() => {
+    const identity = `${state.connected ? "1" : "0"}:${boundKey ?? ""}`;
+    if (subscriptionIdentityRef.current !== identity) {
+      subscriptionIdentityRef.current = identity;
+      subscribedDirectoriesRef.current = new Set();
+      directorySubscriptionOptedInRef.current = false;
+    }
+    if (!state.connected) return;
+    syncDirectorySubscriptions();
+  }, [state.connected, boundKey, state.fileTree, state.openFile?.path, state.gitDiff?.path, filesPanelOpen, syncDirectorySubscriptions]);
 
   /**
    * Keep the file-browser root listed for as long as a connection needs it.
@@ -2620,7 +2826,7 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
           if (pick) { pickRef.current = null; startPendingRef.current = true; }
           if (startPendingRef.current) {
             if (message.workspaceLocked) startPendingRef.current = false;
-            else socket.send(JSON.stringify({ type: "recent_sessions" }));
+            else socket.send(JSON.stringify({ type: "recent_sessions", progressive: true }));
           }
         } else if (pick) {
           if (message.type === "workspace_switched" && !pick.sent && (pick.key === "*" || (message.workspace && workspaceKey(message.workspace) === pick.key))) {
@@ -2773,7 +2979,9 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
         if (message.type === "file_changed") {
           invalidateOutcome();
           for (const listener of fileListenersRef.current.get(message.path) ?? []) listener();
-          relistDirectory(parentDirectory(message.path));
+          // Same reasoning as `directory_changed` below: a closed panel shows no row
+          // to refresh, and what it holds is re-listed when it opens.
+          if (filesPanelOpenRef.current) relistDirectory(parentDirectory(message.path));
           const openFile = openFileRef.current;
           if (openFile?.status === "loaded" && openFile.path === message.path) {
             const requestId = `file:${randomId()}`;
@@ -2795,7 +3003,12 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
           for (const [path, listeners] of fileListenersRef.current) {
             if (parentDirectory(path) === message.path) for (const listener of listeners) listener();
           }
-          relistDirectory(message.path);
+          // A listing nobody is looking at is not re-read: the panel is closed, so
+          // the rows this would replace are not on screen, and `setFilesPanelOpen`
+          // re-lists what the tree holds when the panel comes back. Everything below
+          // still runs — an open file, an open diff and git status are shown outside
+          // the panel and must stay true while it is closed.
+          if (filesPanelOpenRef.current) relistDirectory(message.path);
           // The watcher reports the directory, not the entry, so anything living
           // in it may be what moved. Re-reading the open file is one read and
           // cannot lose work: the editor's draft is its own state, and a file
@@ -3087,13 +3300,15 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
         const listeners = fileListenersRef.current.get(path) ?? new Set<() => void>();
         listeners.add(listener);
         fileListenersRef.current.set(path, listeners);
+        syncDirectorySubscriptions();
         return () => {
           listeners.delete(listener);
           if (listeners.size === 0) fileListenersRef.current.delete(path);
+          syncDirectorySubscriptions();
         };
       },
     };
-  }, [sendMessage]);
+  }, [sendMessage, syncDirectorySubscriptions]);
 
   /** Leave the start screen for a workspace, then send `then` there (a new chat, a saved conversation). */
   const choose = (root: string, id: string | undefined, then?: ClientMessage) => {
@@ -3314,16 +3529,25 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
       if (state.startScreen && current) {
         // The conversation already shown here: switching to it answers nothing, so just reveal it.
         const already = [...(state.sessions ?? []), ...(state.recentSessions ?? [])].some((session) => session.path === path && session.id === state.sessionId);
-        return choose(current.root, current.id, already ? undefined : { type: "switch_session", path });
+        return choose(current.root, current.id, already ? undefined : { type: "switch_session", path, followHolder: true });
       }
       if (socketRef.current?.readyState !== WebSocket.OPEN) return;
-      dispatch({ type: "workspace_switching" });
-      sendMessage({ type: "switch_session", path });
+      // The destination's title, from the list the click came from: the header and
+      // the loading pane name what is opening, not what is being left.
+      const summary = [...(state.sessions ?? []), ...(state.recentSessions ?? [])].find((session) => session.path === path);
+      dispatch({
+        type: "workspace_switching",
+        target: { path, name: summary?.name?.trim() || summary?.firstMessage?.trim() || null },
+      });
+      sendMessage({ type: "switch_session", path, followHolder: true });
     },
     deleteSession: (path: string) => sendMessage({ type: "delete_session", path }),
-    listSessions: () => sendMessage({ type: "list_sessions" }),
+    listSessions: () => sendMessage({ type: "list_sessions", progressive: true }),
     /** Set a session's display name; an empty name clears it (back to its first message). */
-    renameSession: (path: string, name: string) => sendMessage({ type: "rename_session", path, name }),
+    renameSession: (path: string, name: string) => {
+      dispatch({ type: "session_renamed", path, name });
+      sendMessage({ type: "rename_session", path, name });
+    },
     /** Find sessions by name, first message or transcript content. */
     searchSessions: (query: string) => {
       const requestId = `sessions:${randomId()}`;
@@ -3360,6 +3584,11 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
     dismissNotification: (id: string) => dispatch({ type: "dismiss_notification", id }),
     /** List a directory's children (path is relative to the browser root; "" = root). */
     listDirectory: (path: string) => requestDirectory(path),
+    /**
+     * Whether the Files panel is on screen. A closed panel subscribes to no
+     * directory notification and re-lists nothing until it opens again.
+     */
+    setFilesPanelOpen,
     /** Re-list every directory the tree is holding (the tree's manual refresh). */
     refreshFileTree,
     /**
@@ -3377,6 +3606,7 @@ export function useAgent(serverUrl = "", explicitToken?: string, embedded = fals
     closeFilePreview: () => dispatch({ type: "close_file_preview" }),
     /** Save the editor buffer back to disk; answered by file_written or a "write:" file_browser_error. */
     writeFile: (path: string, content: string, expectedMtimeMs: number, force = false) => {
+      if (state.openFile?.status === "loaded" && state.openFile.path === path && state.openFile.readOnly) return;
       const requestId = `write:${randomId()}`;
       dispatch({ type: "file_save_started", path, requestId, content });
       sendMessage({ type: "write_file", path, content, expectedMtimeMs, ...(force ? { force } : {}), requestId });

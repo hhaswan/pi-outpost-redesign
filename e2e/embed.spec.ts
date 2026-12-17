@@ -9,6 +9,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { openMore } from "./openMore";
+import { expandPresentationTools } from "./processGroups";
 
 /** The host page with the backend it should talk to. */
 async function openHost(page: Page, options: { server?: string; theme?: string } = {}): Promise<void> {
@@ -31,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 test("mounts inside a shadow root and connects across origins", async ({ page }) => {
   // Playwright pierces shadow roots, so the widget's own controls are reachable
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   await expect(page.getByTitle("connected")).toBeVisible();
 
   const shape = await page.evaluate(() => {
@@ -62,7 +63,7 @@ test("carries its stylesheet as an adopted sheet, not a <style> element", async 
 });
 
 test("the host page's styles do not reach into the widget", async ({ page }) => {
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(composer).toBeVisible();
 
   const colour = await composer.evaluate((element) => getComputedStyle(element).color);
@@ -86,24 +87,34 @@ test("the widget's reset does not reach out into the host page", async ({ page }
   expect(host.family).toContain("Comic Sans MS");
 });
 
+// openlore: scenario=HostDrivesTheTheme spec=embed
 test("setTheme switches the widget without touching the host", async ({ page }) => {
   // The theme lands as data-theme on the container the host handed us — the
   // widget needs a cascade root, and it takes the one it was given rather than
   // document.documentElement, which would be the host page's.
   const readTheme = () =>
-    page.evaluate(() => ({
-      widget: (document.querySelector("#widget") as HTMLElement).dataset.theme ?? "",
-      hostBackground: getComputedStyle(document.body).backgroundColor,
-    }));
+    page.evaluate(() => {
+      const host = document.querySelector<HTMLElement>("#widget")!;
+      const root = host.shadowRoot!.querySelector("#root")!;
+      return {
+        widget: host.dataset.theme ?? "",
+        widgetBackground: getComputedStyle(root).backgroundColor,
+        hostBackground: getComputedStyle(document.body).backgroundColor,
+      };
+    });
 
   const light = await readTheme();
   expect(light.widget).toBe("light");
 
   await page.evaluate(() => window.__embed.setTheme("dark"));
   await expect.poll(async () => (await readTheme()).widget).toBe("dark");
+  await expect.poll(async () => (await readTheme()).widgetBackground).not.toBe(light.widgetBackground);
 
   // The host's own background is the host's business
   expect((await readTheme()).hostBackground).toBe(light.hostBackground);
+
+  await page.evaluate(() => window.__embed.setTheme("light"));
+  await expect.poll(readTheme).toEqual(light);
 });
 
 /**
@@ -120,10 +131,8 @@ test("setTheme switches the widget without touching the host", async ({ page }) 
 test("the widget's borders are drawn, not silently dropped", async ({ page }) => {
   await expect(page.getByTitle("connected")).toBeVisible();
 
-  const drawn = await page.evaluate(() => {
-    const shadow = document.querySelector("#widget")!.shadowRoot!;
-    const bordered = shadow.querySelector('[title="Settings"]')!;
-    const style = getComputedStyle(bordered);
+  const drawn = await page.getByRole("textbox", { name: "Message", exact: true }).evaluate((composer) => {
+    const style = getComputedStyle(composer.parentElement!);
     return {
       borderStyle: style.borderStyle,
       borderWidth: style.borderWidth,
@@ -144,7 +153,7 @@ test("the widget's borders are drawn, not silently dropped", async ({ page }) =>
 });
 
 test("unmount empties the shadow root and leaves the container", async ({ page }) => {
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
   const after = await page.evaluate(() => {
     window.__embed.unmount();
@@ -196,7 +205,7 @@ test.describe("BrandingArrivesBeforeTheSession", () => {
       tracked.__brandingFrames = [];
       let previous = "";
       const sample = () => {
-        const title = document.querySelector("#widget")?.shadowRoot?.querySelector("header span.text-lg")?.textContent?.trim();
+        const title = document.querySelector("#widget")?.shadowRoot?.querySelector('header [role="img"]')?.getAttribute("aria-label");
         if (title && title !== previous) {
           tracked.__brandingFrames?.push(title);
           previous = title;
@@ -207,7 +216,7 @@ test.describe("BrandingArrivesBeforeTheSession", () => {
     });
 
     await openHost(page, { theme: "light" });
-    await expect(page.getByRole("banner").getByText("embed smoke")).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("img", { name: "embed smoke" })).toBeVisible();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
     const frames = await page.evaluate(
@@ -240,7 +249,7 @@ test.skip("a token-protected backend works across origins, preflight and all", a
   // Its own branding, so this is that server answering and not the other one
   await expect(page.getByRole("banner").getByText("guarded smoke")).toBeVisible();
   // No token screen: the host supplied it
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -274,6 +283,12 @@ test("a workspace file is readable from the host page's origin", async ({ page }
  * transparent, and stacked below the widget with half of it off-screen.
  */
 test.describe("diagrams in the widget", () => {
+  async function openDiagrams(page: Page): Promise<void> {
+    await openHost(page, { ...withDiagrams(), theme: "light" });
+    await expect(page.getByTitle("connected")).toBeVisible();
+    await expandPresentationTools(page.locator("#widget"));
+  }
+
   /** Reads the overlay wherever it ended up, and says which tree that was. */
   const readOverlay = (page: Page, testId: string) =>
     page.evaluate((id) => {
@@ -295,11 +310,9 @@ test.describe("diagrams in the widget", () => {
     }, testId);
 
   test("the structured exchange enlarges over the widget, not under it", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
-    // The card opens expanded, so the enlarge control is already there. Named by
-    // its aria-label: the Mermaid diagram above it is captioned "⤢ enlarge" too.
+    // The Mermaid diagram above the card has its own enlarge control.
     await page.getByRole("button", { name: /Show graph view at full size/ }).first().click();
 
     const overlay = await readOverlay(page, "structured-enlarged");
@@ -314,8 +327,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a Mermaid diagram can be enlarged too", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     // Rendering is debounced, and the control only exists once there is an SVG
     const diagram = page.locator("#widget").locator("svg[id^='mermaid-']").first();
@@ -351,8 +363,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a graph too wide for the column is drawn down it, and the reader can turn it back", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     // Named by content rather than by position: the transcript carries several
     // structured documents and the order they arrive in is not this test's business.
@@ -380,8 +391,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a Mermaid diagram too wide to read is turned, says so, and keeps its source", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     const diagram = page.locator("#widget").locator("svg[id^='mermaid-']").first();
     await expect(diagram).toBeVisible();
@@ -406,8 +416,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a reader selects a viewpoint, adjusts it with the key, and returns to the whole document", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     // Found by what it contains, not where it sits in the transcript.
     const document = page.getByTestId("structured-document").filter({ hasText: "Traction battery" }).first();
@@ -437,8 +446,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("Escape closes an overlay opened inside the widget", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     await page.getByRole("button", { name: /Show graph view at full size/ }).first().click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -458,8 +466,7 @@ test.describe("diagrams in the widget", () => {
    * Diagrams never showed it: SVG text carries an explicit `fill`.
    */
   test("an enlarged table is painted by the widget, not by the host page", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     await page.getByRole("button", { name: /Show table view at full size/ }).first().click();
     await expect(page.getByRole("dialog", { name: /table view, full size/i })).toBeVisible();
@@ -493,8 +500,7 @@ test.describe("diagrams in the widget", () => {
    * width a column actually ends up with is not a thing a unit test can see.
    */
   test("a reader can size a column, and the rules run both ways", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     const rules = await page.evaluate(() => {
       const shadow = document.querySelector("#widget")!.shadowRoot!;
@@ -538,8 +544,7 @@ test.describe("diagrams in the widget", () => {
    * all whether the host page's own stylesheet got there first.
    */
   test("a row's declared role is painted by the widget, and can be switched off", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     const painted = await page.evaluate(() => {
       const shadow = document.querySelector("#widget")!.shadowRoot!;
@@ -591,8 +596,7 @@ test.describe("diagrams in the widget", () => {
    * relationships every spreadsheet application looks for before it opens anything.
    */
   test("a table leaves the widget as a file, in both formats", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     // The document that reports roles, named by a requirement only it carries.
     const roled = page.getByTestId("structured-document").filter({ hasText: "REQ-005" });
@@ -626,8 +630,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a narrowed table exports what it shows, and says so before it does", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     const roled = page.getByTestId("structured-document").filter({ hasText: "REQ-005" });
     await roled.getByTestId("table-role-key").getByRole("button", { name: "removed" }).click();
@@ -642,8 +645,7 @@ test.describe("diagrams in the widget", () => {
   });
 
   test("a table reaches the widget at all, rows and cell kinds intact", async ({ page }) => {
-    await openHost(page, { ...withDiagrams(), theme: "light" });
-    await expect(page.getByTitle("connected")).toBeVisible();
+    await openDiagrams(page);
 
     const table = await page.evaluate(() => {
       const shadow = document.querySelector("#widget")!.shadowRoot!;
@@ -726,6 +728,8 @@ test.describe("containers in a structured exchange", () => {
   const openTranscript = async (page: Page) => {
     await openHost(page, { ...withDiagrams(), theme: "light" });
     await expect(page.getByTitle("connected")).toBeVisible();
+    await expandPresentationTools(page.locator("#widget"));
+    await expect(page.locator("#widget").locator("svg [data-container]").first()).toBeVisible();
   };
 
   test("draws every declared container, including the one nothing joins", async ({ page }) => {
@@ -832,7 +836,7 @@ test.describe("containers in a structured exchange", () => {
  */
 test.describe("composer autocomplete inside the widget", () => {
   test("Tab takes the highlighted file into the message", async ({ page }) => {
-    const box = page.getByRole("textbox", { name: /message pi/i });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.click();
     await box.pressSequentially("look at @read");
     await expect(page.getByRole("button", { name: "readme.md" })).toBeVisible();
@@ -843,7 +847,7 @@ test.describe("composer autocomplete inside the widget", () => {
   });
 
   test("clicking a suggestion takes it too", async ({ page }) => {
-    const box = page.getByRole("textbox", { name: /message pi/i });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.click();
     await box.pressSequentially("look at @read");
     await page.getByRole("button", { name: "readme.md" }).click();
@@ -851,7 +855,7 @@ test.describe("composer autocomplete inside the widget", () => {
   });
 
   test("Tab takes the highlighted command into the message", async ({ page }) => {
-    const box = page.getByRole("textbox", { name: /message pi/i });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.click();
     await box.pressSequentially("/gre");
     await expect(page.getByRole("button", { name: /\/greet/ })).toBeVisible();
@@ -861,7 +865,7 @@ test.describe("composer autocomplete inside the widget", () => {
   });
 
   test("clicking back into the message leaves the list open", async ({ page }) => {
-    const box = page.getByRole("textbox", { name: /message pi/i });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.click();
     await box.pressSequentially("look at @read");
     await expect(page.getByRole("button", { name: "readme.md" })).toBeVisible();
@@ -873,7 +877,7 @@ test.describe("composer autocomplete inside the widget", () => {
   });
 
   test("the caret stays in the message after a pick", async ({ page }) => {
-    const box = page.getByRole("textbox", { name: /message pi/i });
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
     await box.click();
     await box.pressSequentially("@read");
     await expect(page.getByRole("button", { name: "readme.md" })).toBeVisible();
@@ -891,7 +895,7 @@ test.describe("composer autocomplete inside the widget", () => {
 // manifest the widget added would answer it for them.
 // ---------------------------------------------------------------------------
 test("the widget makes no installability claim on the host page", async ({ page }) => {
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
   const claims = await page.evaluate(() => ({
     manifestLinks: document.querySelectorAll('link[rel="manifest"]').length,
@@ -912,7 +916,7 @@ test("a host that already owns install metadata keeps exactly what it declared",
   url.searchParams.set("theme", "light");
   url.searchParams.set("hostMeta", "1");
   await page.goto(url.toString());
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
   const host = await page.evaluate(() => ({
     title: document.title,
@@ -945,7 +949,7 @@ test.describe("embed workspace controls", () => {
 
   test("settings mode offers no header control, and still reaches the root through Settings", async ({ page }) => {
     await openHost(page, { theme: "light" });
-    await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
     await expect(page.getByTitle(projectButton)).toHaveCount(0);
     await expect(page.getByRole("button", { name: rootButton })).toHaveCount(0);
@@ -998,7 +1002,7 @@ test.describe("embed workspace controls", () => {
 
   test("a workspace lock still suppresses the controls projects mode would offer", async ({ page }) => {
     await openHost(page, { server: process.env.PI_E2E_EMBED_LOCKED_URL!, theme: "light" });
-    await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
     // The policy chooses among authorized controls; the lock decides what is
     // authorized, and a presentation setting may never argue with it.

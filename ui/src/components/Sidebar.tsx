@@ -5,6 +5,7 @@ import { ContentSearchPanel } from "./ContentSearchPanel";
 import { FILES_SIDEBAR_WIDTH } from "../util/panelWidth";
 import { FileTree } from "./FileTree";
 import { PanelResizeHandle, useResizablePanelWidth } from "./PanelResizeHandle";
+import { MIN_HIT_TARGET, TOUCH_CENTER } from "../touch";
 
 interface SidebarProps {
   hidden?: boolean;
@@ -14,6 +15,10 @@ interface SidebarProps {
   openFile: OpenFile | null;
   /** Writable zone in the tree; see SessionSnapshot.writableRoot. */
   writableRoot?: string | null;
+  /** Absolute browser root on the server; see SessionSnapshot.root. */
+  absoluteRoot?: string;
+  /** Native path separator on the server; see SessionSnapshot.pathSeparator. */
+  pathSeparator?: "/" | "\\";
   /** Git status per path, for tree badges. */
   gitFiles?: Record<string, GitFileState>;
   /** Paths already referenced by the composer, so the tree can show the toggle as active. */
@@ -63,6 +68,8 @@ export function Sidebar({
   tree,
   openFile,
   writableRoot,
+  absoluteRoot,
+  pathSeparator,
   gitFiles,
   attachedPaths,
   onExpand,
@@ -135,7 +142,7 @@ export function Sidebar({
       style={{ width: fill ? undefined : resize.width, display: hidden ? "none" : undefined }}
       className={fill ? "relative flex h-full w-full flex-col" : "relative flex shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800"}
     >
-      <div className="flex items-center border-b border-zinc-200 px-3 py-2 text-xs font-semibold uppercase text-zinc-400 dark:border-zinc-800 dark:text-zinc-600">
+      <div className="flex items-center border-b border-zinc-200 px-3 py-2 text-xs font-semibold uppercase text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
         Files
         {onSearchContent && (
           <button
@@ -144,7 +151,7 @@ export function Sidebar({
             aria-pressed={searching}
             title="Search in files"
             aria-label="Search in files"
-            className={`ml-auto rounded-full ${fill ? "inline-flex h-11 w-11 items-center justify-center" : "p-0.5"} normal-case hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400 hover:opacity-80 transition-opacity ${
+            className={`ml-auto rounded-full ${fill ? "inline-flex h-11 w-11 items-center justify-center" : `p-0.5 ${MIN_HIT_TARGET} ${TOUCH_CENTER}`} normal-case hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400 hover:opacity-80 transition-opacity ${
               searching ? "text-zinc-700 dark:text-zinc-300" : ""
             }`}
           >
@@ -169,9 +176,16 @@ export function Sidebar({
       )}
       <div className="flex-1 overflow-auto p-2" style={searching && onSearchContent ? { display: "none" } : undefined}>
         <FileTree
+          // Closed — or covered by the content search, which is laid over it the same
+          // way — the panel renders no rows: hidden rows cost as much to mount and lay
+          // out as rows somebody is looking at, and a workspace like /tmp has thousands
+          // of them. The tree keeps its state, so coming back restores it.
+          hidden={hidden === true || (searching && onSearchContent !== undefined)}
           tree={tree}
           openFilePath={openFile?.path}
           writableRoot={writableRoot}
+          absoluteRoot={absoluteRoot}
+          pathSeparator={pathSeparator}
           gitFiles={gitFiles}
           attachedPaths={attachedPaths}
           onExpand={onExpand}

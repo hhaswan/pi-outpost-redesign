@@ -426,6 +426,8 @@ export function redactRpcCommand(runtime: AgentRuntimeConfig): string {
 }
 
 export interface AppConfig {
+  /** Browser-only grants, keyed by the exact canonical project directory. */
+  externalFileRoots?: Record<string, string[]>;
   /** The file this configuration was read from — the one of four locations that won. */
   configFile: string;
   /** Agent working directory. */
@@ -1166,6 +1168,23 @@ export function loadConfig(
     }
   }
 
+  if (raw.externalFileRoots !== undefined) {
+    const entries = asObject(raw.externalFileRoots, "externalFileRoots");
+    const directory = (value: unknown): string => {
+      if (typeof value !== "string" || !path.isAbsolute(value) || /[*?\0]/.test(value)) {
+        fail('"externalFileRoots" requires explicit absolute directory paths');
+      }
+      const canonical = fs.realpathSync(value);
+      if (canonical === path.parse(canonical).root || !fs.statSync(canonical).isDirectory()) {
+        fail('"externalFileRoots" requires a directory below the filesystem root');
+      }
+      return canonical;
+    };
+    config.externalFileRoots = Object.fromEntries(Object.entries(entries).map(([project, roots]) => {
+      if (!Array.isArray(roots)) fail('"externalFileRoots" maps project directories to arrays of directories');
+      return [directory(project), roots.map(directory)];
+    }));
+  }
   const openProjects = optionalStringArray(raw, "openProjects");
   if (openProjects !== undefined) {
     // Resolved against the config file's directory, like every other configured

@@ -21,7 +21,7 @@ test("Word document search loads the extractor in the running app", async ({ pag
     await client.waitFor((message: { type: string }) => message.type === "model_changed");
     await page.goto(server.base);
     await leaveStartScreen(page);
-    const composer = page.getByRole("textbox", { name: /message pi/i });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill('STEPS:[{"tool":"tool_search","args":{"query":"Word document"}}]');
     await composer.press("Enter");
     await expect.poll(async () => {

@@ -485,8 +485,8 @@ const STATUS_CONCURRENCY = 4;
  *
  * A repository that fails to answer is dropped rather than failing the sweep: one
  * project being mid-rebase, or having just stopped being a repository, is no reason
- * to blank the badges of every other. If they ALL fail the first error surfaces, so
- * a one-repository workspace still reports its errors exactly as it used to.
+ * to blank the badges of every other. If they all fail, report the first genuine
+ * error. A repository removed since discovery contributes an empty status.
  */
 export async function gitStatus(repos: readonly GitRepo[], scope?: GitRepo): Promise<GitStatusResult> {
   // A scoped read answers "one file moved, whose repository is it in?" without
@@ -510,7 +510,9 @@ export async function gitStatus(repos: readonly GitRepo[], scope?: GitRepo): Pro
 
   const ok = answers.filter((answer): answer is GitStatusResult => !(answer instanceof Error));
   if (ok.length === 0) {
-    const failure = answers.find((answer): answer is Error => answer instanceof Error);
+    const failure = answers.find((answer): answer is Error =>
+      answer instanceof Error && !(answer instanceof GitError && /not a git repository/i.test(answer.message)),
+    );
     if (failure) throw failure;
   }
   const missing = read.filter((_, index) => answers[index] instanceof Error).map((repo) => repo.id);

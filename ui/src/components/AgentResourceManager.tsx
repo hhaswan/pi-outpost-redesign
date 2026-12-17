@@ -124,9 +124,9 @@ function ResourceList({ kind, resources, removalLocked = false, onRemove }: { ki
   return (
     <section className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
       <h3 className="flex items-center justify-between text-sm font-semibold capitalize text-zinc-800 dark:text-zinc-200">
-        <span>{kind}s</span><span className="text-xs font-normal text-zinc-400">{resources.length}</span>
+        <span>{kind}s</span><span className="text-xs font-normal text-zinc-600">{resources.length}</span>
       </h3>
-      {resources.length === 0 ? <p className="mt-4 text-xs text-zinc-400">None in this group</p> : (
+      {resources.length === 0 ? <p className="mt-4 text-xs text-zinc-600">None in this group</p> : (
         <ul className="mt-3 space-y-2">
           {resources.map((resource) => (
             <li key={resource.id} className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/70">
@@ -134,8 +134,8 @@ function ResourceList({ kind, resources, removalLocked = false, onRemove }: { ki
                 <p className="truncate text-sm font-medium text-zinc-700 dark:text-zinc-200">{resource.name}</p>
                 {resource.userRoot && !removalLocked ? <button type="button" aria-label={`Remove ${resource.userRoot}`} onClick={() => onRemove(resource)} className="text-xs text-zinc-500 hover:text-red-600">Remove</button> : null}
               </div>
-              <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400" title={resource.path}>{resource.path ?? resource.unavailableReason ?? "Path unavailable"}</p>
-              {resource.kind === "extension" && resource.userRoot && resource.userRoot !== resource.path ? <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={resource.userRoot}><span>Folder: </span><span>{resource.userRoot}</span></p> : null}
+              <p className="mt-0.5 truncate font-mono text-xs text-zinc-600 dark:text-zinc-400" title={resource.path}>{resource.path ?? resource.unavailableReason ?? "Path unavailable"}</p>
+              {resource.kind === "extension" && resource.userRoot && resource.userRoot !== resource.path ? <p className="mt-0.5 truncate font-mono text-xs text-zinc-500" title={resource.userRoot}><span>Folder: </span><span>{resource.userRoot}</span></p> : null}
             </li>
           ))}
         </ul>
@@ -176,7 +176,7 @@ function PreviewForm({ preview, busy, error, onApply, onCancel }: { preview: Age
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h3 className="truncate text-xl font-semibold text-zinc-900 dark:text-zinc-100">{preview.repositoryName}</h3>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={preview.repositoryPath}>{preview.repositoryPath}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-zinc-500" title={preview.repositoryPath}>{preview.repositoryPath}</p>
         </div>
         <div className="flex shrink-0 gap-2">
           <button type="button" onClick={onCancel} className="rounded-full hover:opacity-80 transition-opacity border px-3 py-1.5 text-xs">Cancel</button>
@@ -190,7 +190,7 @@ function PreviewForm({ preview, busy, error, onApply, onCancel }: { preview: Age
         const key = `${root.kind}:${root.path}`;
         return <label key={key} className={`flex items-start gap-2 rounded border p-2 ${root.locked ? "opacity-50" : "cursor-pointer"}`}>
           <input type="checkbox" checked={selected.has(key)} disabled={root.locked} onChange={() => toggle(key)} />
-          <span><span className="block text-sm">{root.name} · {root.kind}</span><span className="font-mono text-[11px] text-zinc-500">{root.path}</span>{root.locked ? <span className="block text-xs text-amber-700">Extension paths are locked</span> : null}</span>
+          <span><span className="block text-sm">{root.name} · {root.kind}</span><span className="font-mono text-xs text-zinc-500">{root.path}</span>{root.locked ? <span className="block text-xs text-amber-700">Extension paths are locked</span> : null}</span>
         </label>;
       })}
       {selectedExtensions.length > 0 ? <label className="flex gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"><input type="checkbox" checked={extensionsAcknowledged} onChange={(event) => setExtensionsAcknowledged(event.target.checked)} /><span>Extensions execute code with the agent's privileges. I trust the selected extension roots in this repository.</span></label> : null}
@@ -414,12 +414,12 @@ export function AgentResourceManager(props: AgentResourceManagerProps) {
           <aside className="flex min-h-0 flex-col border-r border-zinc-200 bg-zinc-50/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
             <input aria-label="Search resources" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search repositories or resources" className="rounded-full border bg-white px-3 py-2 text-xs dark:bg-zinc-900" />
             <div className="mt-2 flex flex-wrap gap-1">
-              {(["all", "skill", "extension"] as const).map((value) => <button type="button" key={value} aria-pressed={kind === value} onClick={() => setKind(value)} className={`rounded px-2 py-1 text-[11px] ${kind === value ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "border"}`}>{value === "all" ? "All" : `${value}s`}</button>)}
-              <button type="button" aria-pressed={attentionOnly} onClick={() => setAttentionOnly((value) => !value)} className={`rounded px-2 py-1 text-[11px] ${attentionOnly ? "bg-amber-600 text-white" : "border"}`}>Needs attention</button>
+              {(["all", "skill", "extension"] as const).map((value) => <button type="button" key={value} aria-pressed={kind === value} onClick={() => setKind(value)} className={`rounded px-2 py-1 text-xs ${kind === value ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "border"}`}>{value === "all" ? "All" : `${value}s`}</button>)}
+              <button type="button" aria-pressed={attentionOnly} onClick={() => setAttentionOnly((value) => !value)} className={`rounded px-2 py-1 text-xs ${attentionOnly ? "bg-amber-600 text-white" : "border"}`}>Needs attention</button>
             </div>
             <div className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto">
               {visibleGroups.map((group) => <button type="button" key={group.id} onClick={() => setSelectedId(group.id)} className={`w-full rounded-lg px-3 py-2.5 text-left ${selected?.id === group.id ? "bg-white shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700" : "hover:bg-white/70 dark:hover:bg-zinc-900"}`}>
-                <span className="flex items-center justify-between gap-2 text-sm font-medium"><span className="truncate">{group.name}</span><span className="shrink-0 text-xs text-zinc-400">{group.onCount !== undefined ? `${group.onCount} on · ${group.count}` : group.count ?? group.resources.length}</span></span>
+                <span className="flex items-center justify-between gap-2 text-sm font-medium"><span className="truncate">{group.name}</span><span className="shrink-0 text-xs text-zinc-600">{group.onCount !== undefined ? `${group.onCount} on · ${group.count}` : group.count ?? group.resources.length}</span></span>
                 <span className="mt-1 block text-xs text-zinc-500">{"repository" in group ? STATUS_LABEL[group.repository.assessment.status] : group.reason}</span>
               </button>)}
               {visibleGroups.length === 0 ? <p className="px-2 py-4 text-xs text-zinc-500">No matching resources</p> : null}
@@ -466,7 +466,7 @@ export function AgentResourceManager(props: AgentResourceManagerProps) {
                 <div className="flex gap-2"><button type="button" onClick={() => { setAddMode(null); setPicker(null); props.onCloseServerBrowser(); }} className="rounded-full hover:opacity-80 transition-opacity border px-3 py-1.5 text-xs">Cancel</button><button type="button" disabled={!repositoryUrl.trim() || !destinationPath.trim() || props.operations.preview?.status === "loading"} onClick={() => { setRetriedWith(null); props.onCloneRepository(repositoryUrl, destinationPath); }} className="rounded-full hover:opacity-80 transition-opacity bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50">{props.operations.preview?.status === "loading" ? "Cloning…" : "Clone and inspect"}</button></div>
               </>}
             </div> : selected ? <>
-              <div className="flex items-start justify-between gap-4"><div className="min-w-0"><div className="flex items-center gap-2"><h3 className="text-xl font-semibold">{selected.name}</h3>{repository ? <span className="rounded-full border px-2 py-0.5 text-[11px]">{STATUS_LABEL[repository.assessment.status]}</span> : null}</div><p className="mt-1 truncate font-mono text-xs text-zinc-500">{"repository" in selected ? selected.path : selected.reason}</p>{assessment?.branch ? <p className="mt-1 text-xs text-zinc-400">{assessment.branch}{assessment.upstream ? ` → ${assessment.upstream}` : ""}</p> : null}{repository?.removal && !repository.removal.allowed ? <p className="mt-1 text-xs text-zinc-500">{repository.removal.reason}</p> : null}</div>{repository ? <div className="flex gap-2">{repository.removal?.allowed ? <button type="button" disabled={props.operations.removals?.[repository.id]?.status === "loading"} onClick={() => setConfirmRemoval(repository)} className="rounded-full hover:opacity-80 transition-opacity border border-red-200 px-3 py-1.5 text-xs text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-400">Remove repository</button> : null}<button type="button" disabled={props.operations.refresh?.status === "loading"} onClick={() => { setRetriedWith(null); props.onRefresh(repository.id); }} className="rounded-full hover:opacity-80 transition-opacity border px-3 py-1.5 text-xs">Check</button>{/* Offered only when there is something to apply: a greyed button that does nothing on click explained nothing. */}{updateable || updateState?.status === "loading" ? <button type="button" disabled={updateState?.status === "loading"} onClick={() => repository.containsExtensions ? setConfirmRepository(repository) : requestUpdate(repository)} className="rounded-full hover:opacity-80 transition-opacity bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50">{updateState?.status === "loading" ? "Updating…" : "Update repository"}</button> : null}</div> : null}</div>
+              <div className="flex items-start justify-between gap-4"><div className="min-w-0"><div className="flex items-center gap-2"><h3 className="text-xl font-semibold">{selected.name}</h3>{repository ? <span className="rounded-full border px-2 py-0.5 text-xs">{STATUS_LABEL[repository.assessment.status]}</span> : null}</div><p className="mt-1 truncate font-mono text-xs text-zinc-500">{"repository" in selected ? selected.path : selected.reason}</p>{assessment?.branch ? <p className="mt-1 text-xs text-zinc-600">{assessment.branch}{assessment.upstream ? ` → ${assessment.upstream}` : ""}</p> : null}{repository?.removal && !repository.removal.allowed ? <p className="mt-1 text-xs text-zinc-500">{repository.removal.reason}</p> : null}</div>{repository ? <div className="flex gap-2">{repository.removal?.allowed ? <button type="button" disabled={props.operations.removals?.[repository.id]?.status === "loading"} onClick={() => setConfirmRemoval(repository)} className="rounded-full hover:opacity-80 transition-opacity border border-red-200 px-3 py-1.5 text-xs text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-400">Remove repository</button> : null}<button type="button" disabled={props.operations.refresh?.status === "loading"} onClick={() => { setRetriedWith(null); props.onRefresh(repository.id); }} className="rounded-full hover:opacity-80 transition-opacity border px-3 py-1.5 text-xs">Check</button>{/* Offered only when there is something to apply: a greyed button that does nothing on click explained nothing. */}{updateable || updateState?.status === "loading" ? <button type="button" disabled={updateState?.status === "loading"} onClick={() => repository.containsExtensions ? setConfirmRepository(repository) : requestUpdate(repository)} className="rounded-full hover:opacity-80 transition-opacity bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50">{updateState?.status === "loading" ? "Updating…" : "Update repository"}</button> : null}</div> : null}</div>
               {repository && assessment?.status === "failed" && assessment.auth && props.operations.refresh?.status !== "loading" ? (
                 <div className="mt-5">
                   <GitHostCredentialPrompt

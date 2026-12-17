@@ -32,6 +32,25 @@ The manifest and its icons SHALL be reachable by every means the interface is se
 - **WHEN** the manifest is read
 - **THEN** it names icons at the sizes an installed app is presented at, including one declared maskable, so a platform that crops an icon to its own shape does not cut into the artwork
 
+### Requirement: ServeCompressedEmbeddedAssets
+
+The embedded web server SHALL negotiate precompressed Brotli and gzip representations
+of compressible assets, retaining the original representation. Responses SHALL vary by
+Accept-Encoding and support conditional requests for the selected representation.
+Content-hashed assets remain immutable and the application shell must revalidate.
+
+#### Scenario: EmbeddedAssetsNegotiateEncoding
+- **GIVEN** an embedded JavaScript asset with Brotli and gzip variants
+- **WHEN** a client requests the asset with its supported encodings
+- **THEN** it receives its preferred available representation with the corresponding Content-Encoding and Vary headers
+- **AND** identity requests receive the original bytes and HEAD reports the selected representation's length
+
+#### Scenario: EmbeddedAssetsRevalidateByEncoding
+- **WHEN** the client revalidates an embedded asset using an ETag for the selected representation
+- **THEN** the server replies 304 with no body
+- **AND** a validator for another representation does not match
+- **AND** hashed assets remain immutable and the application shell revalidates
+
 ### Requirement: RunInItsOwnWindow
 
 An installed app SHALL open the interface in its own window, at the interface's own start URL, carrying the app's name and icon rather than a browser tab's. The installed window SHALL be the same interface, connecting to the same server, with the same session history: installation changes where the interface runs, never what it is.

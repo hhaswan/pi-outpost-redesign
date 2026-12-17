@@ -24,8 +24,8 @@ async function holdTurn(page: Page, more = 0): Promise<number> {
   await page.goto(process.env.PI_E2E_QUEUED_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await page.getByRole("combobox").selectOption({ label: "queue-test/queue-test" });
-  const composer = page.getByRole("textbox", { name: /message pi|steer the agent/i });
+  await expect(page.getByRole("button", { name: "Model: queue-test/queue-test", exact: true })).toBeVisible();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill(`start ${first}`);
   await composer.press("Enter");
   await expect.poll(async () => (await sent()).length).toBe(first);
@@ -33,7 +33,7 @@ async function holdTurn(page: Page, more = 0): Promise<number> {
 }
 
 async function send(page: Page, text: string) {
-  const composer = page.getByRole("textbox", { name: /message pi|steer the agent/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill(text);
   await composer.press("Enter");
 }
@@ -106,9 +106,9 @@ test("monkey: an edit the agent overtakes, a double ✕, an abort, a reload — 
   await rm(gate(first));
   await expect(page.getByText(`answer ${first}`)).toBeVisible();
   await expect(queued(page)).toHaveCount(2);
-  await expect(page.getByRole("textbox", { name: /message pi|steer the agent/i })).toHaveValue("A, edited too late");
-  await expect(page.getByText(/read that message before your edit was saved/)).toBeVisible();
-  await page.getByRole("textbox", { name: /message pi|steer the agent/i }).fill("");
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("A, edited too late");
+  await expect(page.getByRole("main").getByText(/read that message before your edit was saved/)).toBeVisible();
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("");
 
   // A double ✕ on C: removed once, and no error about it.
   const errorsBefore = await page.getByText(/no longer in the queue/).count();
@@ -176,14 +176,15 @@ test("monkey: edit spam, two clients on one prompt, a new session under a queue"
   await expect(queued(page)).toHaveCount(1);
   // The other client's editor went with the bubble; its edit is in its composer, not lost and not sent.
   await expect(queued(other)).toHaveCount(1);
-  await expect(other.getByRole("textbox", { name: /message pi|steer the agent/i })).toHaveValue("edited by the other client");
+  await expect(other.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("edited by the other client");
 
   // A new session under a running turn and a queue: the new session starts with none.
   await page.getByTitle("new session").click();
+  await page.getByRole("alertdialog", { name: "New chat" }).getByRole("button", { name: "Start new chat" }).click();
   await expect(queued(page)).toHaveCount(0);
-  await expect(queued(other)).toHaveCount(0);
   await rm(gate(first));
-  await page.waitForTimeout(500);
+  await expect.poll(async () => (await sent()).slice(first).map((request) => request.users.at(-1)?.text)).toContain("keep me");
+  await expect(queued(other)).toHaveCount(0);
   const texts = (await sent()).slice(first - 1).flatMap((request) => request.users.map((user) => user.text));
   expect(texts).not.toContain("edited by the other client");
   expect(texts.filter((text) => text.startsWith("draft"))).toEqual([]);
@@ -196,7 +197,7 @@ test("monkey: edit spam, two clients on one prompt, a new session under a queue"
 // openlore: scenario=SendingNowStopsTheStepInProgress spec=queued-prompts
 test("send now: asks while a turn runs, cancel changes nothing, confirmed it stops the step; after a stop it just sends", async ({ page }) => {
   const first = await holdTurn(page, 3);
-  const composer = page.getByRole("textbox", { name: /message pi|steer the agent/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await send(page, "one");
   await send(page, "two");
   await expect(queued(page)).toHaveCount(2);
@@ -215,7 +216,12 @@ test("send now: asks while a turn runs, cancel changes nothing, confirmed it sto
 
   // Confirmed, clicked twice: the step stops once, both prompts go out together, once.
   await page.getByRole("button", { name: "send all 2 now" }).click();
-  await confirm.getByRole("button", { name: "stop and send" }).dblclick({ force: true }).catch(() => {});
+  const stopAndSend = confirm.getByRole("button", { name: "stop and send" });
+  // The confirmation scrolls the transcript into view as it appears. `force` skips the
+  // stability check, so a double click fired mid-scroll lands beside the button and the
+  // step is never stopped. Wait until it holds still, then double-click it regardless.
+  await stopAndSend.click({ trial: true });
+  await stopAndSend.dblclick({ force: true }).catch(() => {});
   await expect(queued(page)).toHaveCount(0);
   await expect.poll(async () => (await sent()).length).toBeGreaterThanOrEqual(first + 1);
   const next = (await sent())[first];
@@ -245,7 +251,7 @@ test("send now while a command runs: the stopped turn ends, and the queued promp
   await page.goto(process.env.PI_E2E_QUEUED_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await page.getByRole("combobox").selectOption({ label: "queue-test/queue-test" });
+  await expect(page.getByRole("button", { name: "Model: queue-test/queue-test", exact: true })).toBeVisible();
   const before = (await sent()).length;
   await send(page, "run a long command");
   await expect(page.getByText("working…")).toBeVisible();
@@ -269,9 +275,9 @@ test("monkey: repeated send-now interrupts deliver each queued batch once and in
   await page.goto(process.env.PI_E2E_QUEUED_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await page.getByRole("combobox").selectOption({ label: "queue-test/queue-test" });
+  await expect(page.getByRole("button", { name: "Model: queue-test/queue-test", exact: true })).toBeVisible();
 
-  const composer = page.getByRole("textbox", { name: /message pi|steer the agent/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   const delivered: string[] = [];
 
   for (let round = 0; round < 3; round++) {
@@ -324,7 +330,7 @@ test("a queued prompt in a long conversation scrolls with it, and never makes th
   await page.goto(process.env.PI_E2E_QUEUED_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await page.getByRole("combobox").selectOption({ label: "queue-test/queue-test" });
+  await expect(page.getByRole("button", { name: "Model: queue-test/queue-test", exact: true })).toBeVisible();
   // Long enough that the transcript scrolls: the queued bubble lands far below the window.
   for (let i = 0; i < 6; i++) {
     const before = (await sent()).length;

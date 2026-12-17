@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ExtensionWidget } from "../useAgent";
-import { AnsiText } from "./AnsiText";
+import { StatusText } from "./AnsiText";
 
 /** What the client adds to one widget it knows. Every field is optional. */
 export interface WidgetControl {
@@ -45,7 +45,7 @@ function Line({ text }: { text: string }) {
   // An empty line is a blank line, not nothing: it is how a widget separates its parts.
   return (
     <div className="min-h-4">
-      <AnsiText text={text} />
+      <StatusText text={text} />
     </div>
   );
 }

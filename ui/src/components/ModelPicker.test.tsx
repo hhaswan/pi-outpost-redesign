@@ -10,7 +10,9 @@ const models = [
 function setup(overrides: Partial<React.ComponentProps<typeof ModelPicker>> = {}) {
   const props = { model: "anthropic/claude-opus-5", models, disabled: false, onSetModel: vi.fn(), ...overrides };
   const view = render(<ModelPicker {...props} />);
-  const trigger = screen.getByRole("button", { name: "Model" });
+  const trigger = screen.getByRole("button", {
+    name: `Model: ${props.model || props.placeholder || "Choose a model…"}`,
+  });
   return { ...view, props, trigger, open: () => fireEvent.click(trigger) };
 }
 

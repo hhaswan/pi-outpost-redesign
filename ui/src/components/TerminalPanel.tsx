@@ -593,7 +593,7 @@ export function TerminalPanel({
                 onClick={handleSyncToWorkspace}
                 type="button"
                 title={`Open "${activeCwd}" as the workspace project and reposition the LLM agent`}
-                className={`flex items-center space-x-1 px-1.5 py-0.5 rounded text-[11px] font-sans transition-colors ${
+                className={`flex items-center space-x-1 px-1.5 py-0.5 rounded text-xs font-sans transition-colors ${
                   syncedConfirm
                     ? "bg-emerald-500 text-white font-medium"
                     : "bg-zinc-200/80 hover:bg-sky-500 hover:text-white dark:bg-zinc-800 dark:hover:bg-sky-600 dark:hover:text-white text-zinc-700 dark:text-zinc-300"

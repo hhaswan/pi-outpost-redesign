@@ -35,7 +35,7 @@ interface ModelBarProps {
 }
 
 function ringColor(usage: ContextUsage | null): string {
-  if (!usage || usage.percent === null) return "text-zinc-400 dark:text-zinc-600";
+  if (!usage || usage.percent === null) return "text-zinc-400 dark:text-zinc-400";
   if (usage.percent >= 85) return "text-red-500";
   if (usage.percent >= 60) return "text-amber-500 dark:text-amber-400";
   return "text-emerald-500";
@@ -226,13 +226,13 @@ function ThinkingControl({
                 aria-valuetext={thinkingLevel}
                 className="w-full accent-amber-500"
               />
-              <div className="mt-0.5 flex justify-between font-mono text-[9px] text-zinc-400 dark:text-zinc-600">
+              <div className="mt-0.5 flex justify-between font-mono text-xs text-zinc-600 dark:text-zinc-400">
                 <span>{levels[0]}</span>
                 <span>{levels[levels.length - 1]}</span>
               </div>
             </>
           ) : (
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               this model accepts <span className="font-mono">{levels[0]}</span> only
             </p>
           )}

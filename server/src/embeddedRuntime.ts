@@ -40,6 +40,7 @@ import { CredentialError, providerConfig, type ProviderDeclaration, storeApiKey,
 import { ExtensionUiBridge } from "./extensionUiBridge.ts";
 import { generateSessionTitle } from "./sessions.ts";
 import { syncSessionFile } from "../../shared/src/sessionSync.ts";
+import type { SessionSwitchTimings } from "@pi-outpost/shared";
 
 export interface EmbeddedRuntimeOptions {
   factory: CreateAgentSessionRuntimeFactory;
@@ -192,7 +193,7 @@ export class EmbeddedRuntime implements AgentRuntime {
   readonly ok = true;
 
   private readonly listeners = new Set<(event: RuntimeEvent) => void>();
-  private readonly bridge = new ExtensionUiBridge((request) => this.emit({ type: "extension_ui_request", request }));
+  private bridge = new ExtensionUiBridge((request) => this.emit({ type: "extension_ui_request", request }));
   private unsubscribe: () => void = () => {};
   /** The current session's extension binding, settled whether it succeeded or failed. */
   private binding: Promise<void> = Promise.resolve();
@@ -219,7 +220,17 @@ export class EmbeddedRuntime implements AgentRuntime {
     private readonly agentDir: string,
     private readonly replaceFactory?: (factory: CreateAgentSessionRuntimeFactory) => CreateAgentSessionRuntimeFactory,
     private readonly lastBuild?: () => SessionBuild | undefined,
-  ) {}
+  ) {
+    this.runtime.setBeforeSessionInvalidate?.(() => this.retireBinding());
+  }
+
+  private retireBinding(): void {
+    this.bridge.close();
+    for (const release of this.waitingPrompts) release();
+    this.binding = Promise.resolve();
+    this.bindingDone = true;
+    this.executionTools = undefined;
+  }
 
   private get session(): AgentSession {
     return this.runtime.session;
@@ -431,7 +442,7 @@ export class EmbeddedRuntime implements AgentRuntime {
    * and what binding adds — contributed skills, a `session_start` handler's own
    * work — arrives afterwards through `extensions_bound`.
    */
-  async bind(options?: { graceMs?: number }): Promise<void> {
+  async bind(options?: { graceMs?: number; snapshotReady?: () => Promise<void> | undefined; sessionSwitch?: SessionSwitchTimings }): Promise<void> {
     const session = this.session;
     if (!this.preparedSessions.has(session)) {
       this.preparedSessions.add(session);
@@ -443,9 +454,18 @@ export class EmbeddedRuntime implements AgentRuntime {
       };
     }
     this.unsubscribe = this.session.subscribe((event: any) => this.translate(event));
-    const bound = this.session;
-    const startedAt = Date.now();
-    const binding = this.bindExtensions();
+    const bridge = this.bridge;
+    let startedAt = Date.now();
+    const binding = options?.snapshotReady
+      ? Promise.resolve().then(async () => {
+          // Snapshot failures are reported by the server, and the session still needs
+          // its extension startup before it can accept prompts.
+          await options.snapshotReady?.()?.catch(() => {});
+          if (this.session !== session || this.binding !== settled) return;
+          startedAt = Date.now();
+          await this.bindExtensions(session, bridge);
+        })
+      : this.bindExtensions(session, bridge);
     const settled = binding.then(
       () => {},
       () => {},
@@ -455,24 +475,31 @@ export class EmbeddedRuntime implements AgentRuntime {
     void settled.then(() => {
       if (this.binding === settled) this.bindingDone = true;
     });
-    if (await settlesWithin(binding, options?.graceMs ?? BIND_STALL_MS)) return;
-    console.warn(
-      `[pi] extensions have not bound after ${seconds(options?.graceMs ?? BIND_STALL_MS)} — the session is usable now; they attach when they finish`,
-    );
+    if (!options?.snapshotReady && await settlesWithin(binding, options?.graceMs ?? BIND_STALL_MS)) return;
+    if (!options?.snapshotReady) {
+      console.warn(
+        `[pi] extensions have not bound after ${seconds(options?.graceMs ?? BIND_STALL_MS)} — the session is usable now; they attach when they finish`,
+      );
+    }
     void binding.then(
       () => {
         // A binding left behind by a session that has since been replaced has
         // nothing to announce: its skills went with it, and the snapshot the
         // announcement refreshes describes the session that took its place.
-        if (this.session !== bound) return;
-        console.warn(`[pi] extensions bound after ${seconds(Date.now() - startedAt)}`);
-        this.emit({ type: "extensions_bound", elapsedMs: Date.now() - startedAt });
+        if (this.session !== session || this.binding !== settled) return;
+        if (!options?.snapshotReady) console.warn(`[pi] extensions bound after ${seconds(Date.now() - startedAt)}`);
+        this.emit({
+          type: "extensions_bound",
+          elapsedMs: Date.now() - startedAt,
+          ...(options?.sessionSwitch ? { sessionSwitch: options.sessionSwitch } : {}),
+        });
       },
       (error: unknown) => {
         // Not fatal the way a failure inside the grace is: the session is already
         // serving, so this is reported and the runtime keeps the tools it has.
-        if (this.session !== bound) return;
+        if (this.session !== session || this.binding !== settled) return;
         this.emit({ type: "error", message: `[extensions] ${error instanceof Error ? error.message : String(error)}` });
+        if (options?.snapshotReady) this.emit({ type: "extensions_bound", elapsedMs: Date.now() - startedAt, sessionSwitch: options.sessionSwitch });
       },
     );
   }
@@ -555,11 +582,11 @@ export class EmbeddedRuntime implements AgentRuntime {
    * handler asks a question waits for an answer, and until a client is listening
    * there is nobody to ask. Whether the caller waits for it is `bind()`'s decision.
    */
-  private async bindExtensions(): Promise<void> {
-    await this.session.bindExtensions({
+  private async bindExtensions(session: AgentSession, bridge: ExtensionUiBridge): Promise<void> {
+    await session.bindExtensions({
       // Cast: structurally satisfies ExtensionUIContext (verified against the SDK's
       // own RPC-mode implementation). The bridge also supplies a real SDK theme.
-      uiContext: this.bridge.createContext() as any,
+      uiContext: bridge.createContext() as any,
       mode: "rpc",
       shutdownHandler: () => {
         // Unlike pi's one-shot RPC subprocess, this server is long-lived and shared
@@ -567,18 +594,27 @@ export class EmbeddedRuntime implements AgentRuntime {
         console.warn("[pi] extension requested shutdown — ignored (pi-outpost is a persistent server)");
       },
       onError: (err) => {
+        if (this.bridge !== bridge || this.session !== session) return;
         this.emit({ type: "error", message: `[extension ${err.extensionPath}] ${err.error}` });
       },
     });
   }
 
   /** After a session replacement, `runtime.session` is a new object — rewire everything to it. */
-  private async rebind(): Promise<void> {
-    this.bridge.cancelAll();
+  private async rebind(background: boolean, sessionSwitch?: SessionSwitchTimings): Promise<void> {
+    this.retireBinding();
+    this.bridge = new ExtensionUiBridge((request) => this.emit({ type: "extension_ui_request", request }));
     this.emit({ type: "dialogs_cancelled" });
     this.unsubscribe();
-    await this.bind();
-    this.emit({ type: "session_replaced" });
+    if (!background) {
+      await this.bind();
+      this.emit({ type: "session_replaced" });
+      return;
+    }
+    let snapshotReady: Promise<void> | undefined;
+    const binding = this.bind({ snapshotReady: () => snapshotReady, sessionSwitch });
+    this.emit({ type: "session_replaced", deferBindingUntil: (ready) => { snapshotReady = ready; } });
+    await binding;
   }
 
   // --- commands ------------------------------------------------------------
@@ -690,7 +726,15 @@ export class EmbeddedRuntime implements AgentRuntime {
     const result = await sdkReplace();
     if (result.cancelled) return result;
     const bindStartedAt = Date.now();
-    await this.rebind();
+    const build = this.lastBuild?.();
+    const sessionSwitch = what === "session switch" && build && build.startedAt >= startedAt
+      ? {
+          sessionOpenAndShutdownMs: build.startedAt - startedAt,
+          runtimeBuildMs: build.endedAt - build.startedAt,
+          sdkReplaceMs: bindStartedAt - startedAt,
+        }
+      : undefined;
+    await this.rebind(what === "session switch", sessionSwitch);
     this.reportReplacement(what, startedAt, bindStartedAt);
     return result;
   }
@@ -852,7 +896,7 @@ export class EmbeddedRuntime implements AgentRuntime {
 
   async dispose(): Promise<void> {
     this.unsubscribe();
-    this.bridge.cancelAll();
+    this.retireBinding();
     await this.runtime.dispose();
   }
 }

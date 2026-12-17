@@ -1,5 +1,5 @@
 import { TOUCH_DESCENDANTS } from "../touch";
-import { Credits } from "./Credits";
+import { agentResourceManagerPanel, creditsPanel } from "./lazyPanels";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PiPackageInfo } from "@pi-outpost/shared";
 import type { AgentState } from "../useAgent";
@@ -7,7 +7,6 @@ import { PiPackages, type PiPackageEdits } from "./PiPackages";
 import { RestartNeeded } from "./RestartNeeded";
 import { useClickOutside } from "../util/clickOutside";
 import { ServerPathPicker } from "./ServerPathPicker";
-import { AgentResourceManager } from "./AgentResourceManager";
 import type { AgentResourceOperationState, GitHostCredentialState, ServerBrowseState, SettingsApplyState } from "../useAgent";
 import { GitHostList } from "./GitHostCredentialPrompt";
 import type { AgentResourceInventory, GitUnavailable } from "@pi-outpost/shared";
@@ -51,6 +50,10 @@ function credentialSourceLabel(source: string | undefined, label: string | undef
   if (source === "models_json_key") return "models.json";
   return label ?? source;
 }
+
+// Both are fetched as their own chunk; the names the markup uses do not change.
+const Credits = creditsPanel.Panel;
+const AgentResourceManager = agentResourceManagerPanel.Panel;
 
 /** Which path field the directory picker is currently open for. */
 type PickerField = "root" | "writableRoot";
@@ -377,7 +380,7 @@ export function SettingsMenu({
                         ? "Git is unavailable: its executable could not be run."
                         : "Git is unavailable: it refused this repository."}
                     </p>
-                    <p className="mt-1 break-all font-mono text-[11px] text-amber-700 dark:text-amber-400">{gitUnavailable.message}</p>
+                    <p className="mt-1 break-all font-mono text-xs text-amber-700 dark:text-amber-400">{gitUnavailable.message}</p>
                     {gitUnavailable.reason === "no-executable" && (
                       <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
                         Install git, add it to PATH, or name it with <span className="font-mono">gitPath</span> in the configuration.
@@ -402,19 +405,19 @@ export function SettingsMenu({
                     >
                       <summary className="cursor-pointer">
                         <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">{provider.name}</span>
-                        <span className={`ml-2 text-[11px] ${provider.configured ? "text-emerald-700 dark:text-emerald-400" : "text-zinc-500 dark:text-zinc-400"}`}>
+                        <span className={`ml-2 text-xs ${provider.configured ? "text-emerald-700 dark:text-emerald-400" : "text-zinc-500 dark:text-zinc-400"}`}>
                           {provider.configured ? `${provider.auth ?? "Authenticated"}${provider.source ? ` · ${credentialSourceLabel(provider.source, provider.label)}` : ""}` : "Not signed in"}
                         </span>
                       </summary>
                       <div className="mt-2">
                         {provider.configured && provider.auth === "api_key" && provider.source !== "stored" && (
-                          <p className="mb-2 text-[11px] text-zinc-500 dark:text-zinc-400">{credentialSourceHint(provider.source, provider.label)}</p>
+                          <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{credentialSourceHint(provider.source, provider.label)}</p>
                         )}
                         {!credentials.locked && (
                           <div className="flex flex-wrap gap-1">
-                            {provider.methods?.includes("oauth") && <button type="button" className="rounded-full border px-2 py-1 text-[11px] hover:opacity-80 transition-opacity" onClick={() => handleProviderLogin(provider.id, "oauth")}>Sign in</button>}
-                            {provider.methods?.includes("api_key") && <button type="button" className="rounded-full border px-2 py-1 text-[11px] hover:opacity-80 transition-opacity" onClick={() => handleProviderLogin(provider.id, "api_key")}>API key</button>}
-                            {provider.configured && provider.source === "stored" && <button type="button" className="rounded-full border px-2 py-1 text-[11px] hover:opacity-80 transition-opacity" onClick={() => onLogoutProvider?.(provider.id)}>{provider.auth === "api_key" ? "Remove API key" : "Sign out"}</button>}
+                            {provider.methods?.includes("oauth") && <button type="button" className="rounded-full border px-2 py-1 text-xs hover:opacity-80 transition-opacity" onClick={() => handleProviderLogin(provider.id, "oauth")}>Sign in</button>}
+                            {provider.methods?.includes("api_key") && <button type="button" className="rounded-full border px-2 py-1 text-xs hover:opacity-80 transition-opacity" onClick={() => handleProviderLogin(provider.id, "api_key")}>API key</button>}
+                            {provider.configured && provider.source === "stored" && <button type="button" className="rounded-full border px-2 py-1 text-xs hover:opacity-80 transition-opacity" onClick={() => onLogoutProvider?.(provider.id)}>{provider.auth === "api_key" ? "Remove API key" : "Sign out"}</button>}
                           </div>
                         )}
                         {login?.provider === provider.id && <div className="mt-2"><LoginFlow login={login} providerName={provider.name} onAnswer={(value) => onAnswerLogin?.(value)} onCancel={() => onCancelLogin?.()} onDismiss={() => onDismissLogin?.()} /></div>}
@@ -470,11 +473,11 @@ export function SettingsMenu({
                   inventory — an RPC child loads its own — and saying "none" there
                   states a fact this server was never given. */}
               {extensionPaths === null ? (
-                <p className="text-xs text-zinc-400 dark:text-zinc-500" data-testid="extensions-unknown">
+                <p className="text-xs text-zinc-600 dark:text-zinc-500" data-testid="extensions-unknown">
                   Not reported by this runtime
                 </p>
               ) : extensionPaths.length === 0 ? (
-                <p className="text-xs text-zinc-400 dark:text-zinc-500">No extensions loaded</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-500">No extensions loaded</p>
               ) : (
                 <details data-testid="extensions-loaded">
                   <summary className="cursor-pointer text-xs text-zinc-600 dark:text-zinc-400">
@@ -498,7 +501,7 @@ export function SettingsMenu({
                   <summary className="cursor-pointer text-xs text-zinc-600 dark:text-zinc-400">
                     {configuredExtensionPaths.length} configured by this deployment
                   </summary>
-                  <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-500">
                     Declared in the configuration file. They load either way, and nothing here can remove them.
                   </p>
                   <ul className="mt-1 space-y-1">
@@ -512,7 +515,7 @@ export function SettingsMenu({
               )}
 
               {extensionLock ? (
-                <p className="mt-2 text-xs text-zinc-400 dark:text-zinc-500" data-testid="extensions-locked">
+                <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-500" data-testid="extensions-locked">
                   Extension paths and repository updates that contain extensions are locked by this deployment.
                 </p>
               ) : null}
@@ -546,6 +549,7 @@ export function SettingsMenu({
                     {rootEditable && <>
                     <label className="block">
                       <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                        {/* text-zinc-400 below marks disabled/locked state, not informative text. */}
                         Root {sandbox.locks?.root ? <span className="text-zinc-400">(locked)</span> : null}
                       </span>
                       <div className="mt-1 flex gap-2">
@@ -579,7 +583,7 @@ export function SettingsMenu({
                           onChange={(e) => setSandboxWritableRoot(e.target.value)}
                           disabled={sandbox.locks?.writableRoot}
                           placeholder="Same as root"
-                          className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-400 focus:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
+                          className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-500 focus:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
                         />
                         <button
                           type="button"
@@ -622,7 +626,7 @@ export function SettingsMenu({
               </section>
             )}
             {!sandbox && (
-              <p className="text-xs text-zinc-400 dark:text-zinc-500">No sandbox configured</p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-500">No sandbox configured</p>
             )}
 
             <div className="mt-4 space-y-2">
@@ -639,7 +643,7 @@ export function SettingsMenu({
               >
                 {applying ? "Restarting…" : sandboxChanged ? "Apply & restart session" : "Restart session"}
               </button>
-              <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+              <p className="text-xs text-zinc-600 dark:text-zinc-500">
                 {sandboxChanged ? "Saved to the server's configuration file, then the session is rebuilt — the change survives a restart." : "Start a fresh session to reload extensions and MCP connections. Settings are kept."}
               </p>
             </div>

@@ -81,7 +81,7 @@ export function parseMultiSelect(request: DialogRequest): { heading: string; opt
 /** Brief choices can share a row once the panel offers roughly 320 px each. */
 function choiceLayout(options: string[]): string {
   const brief = options.length > 1 && options.every((option) => option.length <= 120);
-  return `grid grid-cols-1 gap-2${brief ? " @min-[41rem]:grid-cols-2" : ""}`;
+  return `grid grid-cols-1 gap-2${brief ? " extension-question-brief-choices" : ""}`;
 }
 
 /** In-flow question panel: the conversation stays readable while the agent waits. */
@@ -123,7 +123,7 @@ export function ExtensionDialog({ request, onRespond }: ExtensionDialogProps) {
     <section
       role="region"
       aria-labelledby={headingId}
-      className="@container max-h-[40dvh] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900"
+      className="extension-question-panel max-h-[40dvh] overflow-y-auto overscroll-contain rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900"
     >
       {/* The one deliberate refusal: none of the options fit, and the extension
           hears "cancelled" rather than an answer nobody meant to give. */}
@@ -224,7 +224,7 @@ export function ExtensionDialog({ request, onRespond }: ExtensionDialogProps) {
             }}
             className={`mb-1 ${fieldBase}`}
           />
-          <p className="mb-4 text-xs text-zinc-400 dark:text-zinc-600">A typed answer replaces the selection above.</p>
+          <p className="mb-4 text-xs text-zinc-600 dark:text-zinc-400">A typed answer replaces the selection above.</p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={cancel} className={buttonBase}>
               Cancel
@@ -284,7 +284,7 @@ export function ExtensionDialog({ request, onRespond }: ExtensionDialogProps) {
       )}
 
       {remaining !== null && (
-        <p className="mt-3 text-right text-xs text-zinc-400 dark:text-zinc-600">auto-dismiss in {remaining}s</p>
+        <p className="mt-3 text-right text-xs text-zinc-600 dark:text-zinc-400">auto-dismiss in {remaining}s</p>
       )}
     </section>
   );

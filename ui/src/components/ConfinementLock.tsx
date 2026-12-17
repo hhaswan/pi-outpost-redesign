@@ -121,23 +121,26 @@ export function ConfinementLock({ verdict, surface, root, grants, textClassName 
             ? { icon: "🔓", text: "not confined", tone: "bg-amber-100 text-amber-800 ring-1 ring-amber-400 dark:bg-amber-900/50 dark:text-amber-200 dark:ring-amber-500" }
             : { icon: "🔓", text: "not confined", tone: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" }
           : { icon: "…", text: "checking confinement", tone: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" };
+  const shortLabel = `${surface === "shell" ? "Shell confinement" : "Terminal confinement"}: ${look.text}${withGrants}`;
   return (
     <span
       data-testid={surface === "shell" ? "shell-confinement" : "terminal-confined"}
       data-state={verdict.state}
       data-nudge={verdict.state === "unconfined" && verdict.available ? "true" : undefined}
       data-grants={granted}
+      role="status"
+      aria-label={shortLabel}
       title={[confinementDescription(verdict, surface), ...(grants ? grantsDescription(grants) : [])].join("\n")}
-      className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-sans text-[11px] ${look.tone}`}
+      className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-sans text-xs ${look.tone}`}
     >
       {textClassName ? (
         <>
-          {look.icon}
+          <span aria-hidden="true">{look.icon}</span>
           <span className={textClassName}> {surface === "shell" ? `shell ${look.text}` : look.text}{withGrants}</span>
         </>
       ) : (
         <>
-          {look.icon} {surface === "shell" ? `shell ${look.text}` : look.text}
+          <span aria-hidden="true">{look.icon}</span> {surface === "shell" ? `shell ${look.text}` : look.text}
           {withGrants}
         </>
       )}

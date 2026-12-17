@@ -13,7 +13,7 @@ const BUTTON = `inline-flex min-h-9 items-center justify-center rounded-full bor
 const PRIMARY = `inline-flex min-h-9 items-center justify-center rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 ${TOUCH_TARGET}`;
 const DANGER = `inline-flex min-h-9 items-center justify-center rounded-full border border-red-300 px-3 py-1.5 text-xs text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40 ${TOUCH_TARGET}`;
 const INPUT = "min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-transparent px-3 py-2 text-sm text-zinc-900 focus:outline-2 focus:outline-blue-500 dark:border-zinc-700 dark:text-zinc-100";
-const CHIP = "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium";
+const CHIP = "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium";
 const CARD = "rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800";
 const CHECK_ROW = `flex items-start gap-2 rounded-xl px-2 py-1.5 text-sm ${TOUCH_ROW}`;
 const SECTION_TITLE = "mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500";
@@ -279,7 +279,7 @@ export function AgentsPanel({ state, models, connected, phone, onRequest, onClos
                 <h3 className="break-all text-sm font-semibold text-zinc-900 dark:text-zinc-100">{agent.name}{agent.file && agent.file !== agent.name ? <span className="ml-1 font-normal text-zinc-500">({agent.file}.md)</span> : null}</h3>
                 {chips(agent)}
                 <p className="line-clamp-2 break-words text-xs text-zinc-600 dark:text-zinc-400">{agent.description}</p>
-                {agent.path && <p className="break-all text-[11px] text-zinc-400">{agent.path}</p>}
+                {agent.path && <p className="break-all text-xs text-zinc-600">{agent.path}</p>}
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -362,6 +362,7 @@ export function AgentsPanel({ state, models, connected, phone, onRequest, onClos
                   const note = "missing" in skill ? skill.reason : !skill.available ? skill.reason : skill.projectOnly && entry.scope === "global" ? "Project skill: resolves only in projects that contain it" : undefined;
                   return (
                     <li key={skill.name}>
+                      {/* text-zinc-400 below marks a non-selectable (disabled) row, not informative text. */}
                       <label className={`${CHECK_ROW} ${selectable ? "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : "text-zinc-400"}`}>
                         <input type="checkbox" className="mt-1" checked={checked} disabled={!selectable} onChange={(event) => set({ skillsMode: "selected", skills: event.target.checked ? [...effective, skill.name] : effective.filter((name) => name !== skill.name) })} />
                         <span className="min-w-0"><span className="break-all">{skill.name}</span>{note && <span className={`block text-xs ${"missing" in skill ? "text-red-600 dark:text-red-400" : "text-zinc-500"}`}>{note}</span>}</span>
@@ -383,6 +384,7 @@ export function AgentsPanel({ state, models, connected, phone, onRequest, onClos
               {value.toolsMode === "custom" && <div className="mt-2 space-y-2">
                 <div className="flex flex-wrap gap-x-3">
                   <label className={`${CHECK_ROW} items-center`}><input type="checkbox" checked={value.toolsAll} onChange={(event) => set({ toolsAll: event.target.checked })} /> all built-ins</label>
+                  {/* The muted label marks the checkbox disabled by the all-tools selection. */}
                   {BUILTIN_TOOLS.map((tool) => (
                     <label key={tool} className={`${CHECK_ROW} items-center font-mono ${value.toolsAll ? "text-zinc-400" : ""}`}>
                       <input type="checkbox" disabled={value.toolsAll} checked={value.toolsAll || value.tools.includes(tool)} onChange={(event) => set({ tools: event.target.checked ? [...value.tools, tool] : value.tools.filter((name) => name !== tool) })} /> {tool}

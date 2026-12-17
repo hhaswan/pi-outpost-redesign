@@ -1,4 +1,4 @@
-import { TOUCH_DESCENDANTS, TOUCH_TARGET } from "../touch";
+import { MIN_HIT_TARGET, TOUCH_DESCENDANTS, TOUCH_TARGET } from "../touch";
 import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PiPackageInfo, Theme } from "@pi-outpost/shared";
 import type { AgentState } from "../useAgent";
@@ -8,7 +8,7 @@ import { WorkspaceRootControl, type WorkspaceRootSandbox } from "./WorkspaceRoot
 import type { AgentResourceOperationState, GitHostCredentialState, GitLogState, GitStatusState, ServerBrowseState, SessionSearch, SettingsApplyState } from "../useAgent";
 import { stripAnsi } from "../util/ansi";
 import { sessionLabel } from "../util/sessionLabel";
-import { AnsiText } from "./AnsiText";
+import { StatusText } from "./AnsiText";
 import { useClickOutside } from "../util/clickOutside";
 import {
   CONVERSATION_FILTER_KINDS,
@@ -172,6 +172,11 @@ interface HeaderProps {
   compact?: boolean;
   /** The current session's name, the compact bar's title. */
   sessionName?: string | null;
+  /**
+   * The title names a session that is still being opened, so it is badged as
+   * loading: the bar states the destination, and must not state it as arrived.
+   */
+  sessionLoading?: boolean;
   /** Opens the CLI sessions panel: beside sessions in the wide bar, in the compact bar's sheet. */
   onOpenCliSessions?: () => void;
   /** Opens the sub-agent manager (pi-subagents agent files and their skills). */
@@ -201,7 +206,7 @@ function RenameField({ initial, onCommit, onCancel }: { initial: string; onCommi
       }}
       placeholder="Session name (empty to clear)"
       aria-label="Session name"
-      className="w-full rounded-full border border-zinc-400 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-400 dark:border-zinc-600 dark:placeholder:text-zinc-600"
+      className="w-full rounded-full border border-zinc-400 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-600 dark:border-zinc-600 dark:placeholder:text-zinc-600"
     />
   );
 }
@@ -251,7 +256,7 @@ function SessionRow({
         {session.snippet && (
           <div className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-500">{session.snippet}</div>
         )}
-        <div className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-600">
+        <div className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
           {new Date(session.modified).toLocaleString()}{session.messageCount === undefined ? "" : ` · ${session.messageCount} messages`}
           {isCurrent ? " · current" : ""}
           {/* Live in another session of this project: the server refuses to open it
@@ -264,7 +269,7 @@ function SessionRow({
         onClick={onStartRename}
         title="rename session"
         aria-label="Rename session"
-        className="mt-2 shrink-0 rounded-full px-1.5 py-0.5 text-xs text-zinc-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 hover:opacity-80 transition-opacity"
+        className={`mt-2 shrink-0 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs text-zinc-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 hover:opacity-80 transition-opacity ${MIN_HIT_TARGET}`}
       >
         ✎
       </button>
@@ -274,7 +279,7 @@ function SessionRow({
           onClick={onDelete}
           title="delete session"
           aria-label="Delete session"
-          className="mr-2 mt-2 shrink-0 rounded-full px-1.5 py-0.5 text-xs text-zinc-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-red-100 hover:text-red-600 dark:text-zinc-600 dark:hover:bg-red-950/60 dark:hover:text-red-400 hover:opacity-80 transition-opacity"
+          className={`mr-2 mt-2 shrink-0 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs text-zinc-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-red-100 hover:text-red-600 dark:text-zinc-400 dark:hover:bg-red-950/60 dark:hover:text-red-400 hover:opacity-80 transition-opacity ${MIN_HIT_TARGET}`}
         >
           ✕
         </button>
@@ -472,9 +477,9 @@ export function SessionList({
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search sessions"
           aria-label="Search sessions"
-          className="w-full rounded-full border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-400 focus:border-zinc-500 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
+          className="w-full rounded-full border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-600 focus:border-zinc-500 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
         />
-        <p className="mt-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+        <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-500">
           Searches Outpost and Pi CLI transcripts · ✎ to rename Outpost sessions
         </p>
       </div>
@@ -519,10 +524,26 @@ function SessionMenu({
 }: Omit<SessionListProps, "onClose" | "scrollClassName"> & Pick<HeaderProps, "onListSessions">) {
   const [open, setOpen] = useState(false);
   const ref = useClickOutside(() => setOpen(false));
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const close = () => { setOpen(false); trigger.current?.focus(); };
 
   return (
-    <div className="static sm:relative" ref={ref}>
+    <div
+      className="static sm:relative"
+      ref={ref}
+      onKeyDown={(event) => {
+        // Escape closes the popover and returns focus to the button that opened
+        // it, the same as the other header popovers: without this a keyboard
+        // user's focus is left stranded inside a list that just disappeared.
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         onClick={() => {
           if (open) {
@@ -533,13 +554,15 @@ function SessionMenu({
           list.onClearSessionSearch();
           onListSessions();
         }}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         className={`${HEADER_CONTROL} border-zinc-300 text-zinc-500 hover:border-zinc-400 hover:text-zinc-700 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-200`}
       >
         sessions
       </button>
       {open && (
         <div className="absolute inset-x-4 top-full z-20 mt-1 flex max-h-96 w-auto max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl sm:left-auto sm:right-0 sm:w-96 dark:border-zinc-700 dark:bg-zinc-900">
-          <SessionList {...list} onClose={() => setOpen(false)} />
+          <SessionList {...list} onClose={close} />
         </div>
       )}
     </div>
@@ -683,7 +706,7 @@ function ExtensionStatuses({ statuses }: { statuses: Record<string, string> }) {
           className="break-words rounded-2xl border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-300"
         >
           <span data-status-text>
-            <AnsiText text={text} />
+            <StatusText text={text} />
           </span>
         </li>
       ))}
@@ -728,7 +751,7 @@ function MoreGroup({ title, children }: { title: string; children: ReactNode }) 
   if (Children.toArray(children).length === 0) return null;
   return (
     <section aria-label={title}>
-      <h3 className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">{title}</h3>
+      <h3 className="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-500">{title}</h3>
       <div className={TILES}>{children}</div>
     </section>
   );
@@ -796,7 +819,7 @@ function MoreControls({ parts, props, close, phone }: { parts: Parts; props: Hea
       </MoreGroup>
       {statusEntries(props.statuses).length > 0 && (
         <section aria-label="Status">
-          <h3 className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Status</h3>
+          <h3 className="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-500">Status</h3>
           <ExtensionStatuses statuses={props.statuses} />
         </section>
       )}
@@ -1032,6 +1055,14 @@ export function Header(props: HeaderProps) {
       <span title={sessionTitle} data-testid="session-title" className="min-w-0 shrink truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
         {sessionTitle}
       </span>
+      {props.sessionLoading && (
+        <span
+          data-testid="session-loading-badge"
+          className="shrink-0 rounded-full border border-amber-300 px-2 py-0.5 text-xs text-amber-700 dark:border-amber-900 dark:text-amber-300"
+        >
+          loading
+        </span>
+      )}
       {/* File/repo controls live on the left, the side their panel opens on */}
       <button
         type="button"
@@ -1084,6 +1115,11 @@ function CompactHeader({ parts, workspaceAffordance, ...props }: HeaderProps & {
         className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-zinc-800 dark:text-zinc-100"
       >
         {props.sessionName?.trim() || "New session"}
+        {props.sessionLoading && (
+          <span data-testid="session-loading-badge" className="ml-1 text-xs font-normal text-amber-700 dark:text-amber-300">
+            (loading)
+          </span>
+        )}
       </span>
       <span
         className={`h-2 w-2 shrink-0 rounded-full ${props.connected ? "bg-emerald-500" : "bg-red-500"}`}

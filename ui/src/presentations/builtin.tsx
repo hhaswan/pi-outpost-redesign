@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -35,10 +35,48 @@ export function ToolMarkdown({ text }: { text: string }) {
  * output stays text — nothing in it is ever interpreted as markup.
  */
 export function RawBody({ item }: { item: ToolItem }) {
+  // Capped height, so one long command's output cannot turn the transcript into a
+  // scroller nested inside a scroller inside the page: this one gets its own
+  // `overscroll-contain` so wheel/trackpad input it has run out of room for
+  // scrolls the transcript next, as the page would without this pane at all,
+  // rather than bouncing in place. "Show all" removes the cap for whoever needs
+  // the rest, and the fade beneath the cut-off text is the cue that there is more.
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const ref = useRef<HTMLPreElement>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setOverflowing(el.scrollHeight > el.clientHeight + 1);
+  }, [item.output, expanded]);
+
+  const capped = !expanded;
   return (
-    <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono text-xs text-zinc-700 dark:text-zinc-300">
-      {item.output ? <AnsiText text={item.output} /> : item.running ? "running…" : "(no output)"}
-    </pre>
+    <div className="relative">
+      <pre
+        ref={ref}
+        className={`${capped ? "max-h-72 overflow-auto" : ""} overscroll-contain whitespace-pre-wrap font-mono text-xs text-zinc-700 dark:text-zinc-300`}
+      >
+        {item.output ? <AnsiText text={item.output} /> : item.running ? "running…" : "(no output)"}
+      </pre>
+      {capped && overflowing && (
+        <>
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 bottom-7 h-8 bg-gradient-to-t ${
+              item.isError ? "from-red-50 dark:from-red-950/20" : "from-zinc-50 dark:from-zinc-900/60"
+            } to-transparent`}
+          />
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="relative mt-1 text-xs text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+          >
+            Show all
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

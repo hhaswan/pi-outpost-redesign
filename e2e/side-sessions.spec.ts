@@ -14,8 +14,8 @@ test("a side session starts from the project's row, runs apart, and closes back 
   const projectName = ((await project.getAttribute("title")) ?? "").replace(/^Project: (.*) \(.*\)$/, "$1");
   await expect(page).toHaveTitle(`${projectName} — pi`);
 
-  await page.getByRole("combobox").selectOption({ label: "side-sessions-test/side-sessions-test" });
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  await expect(page.getByRole("button", { name: "Model: side-sessions-test/side-sessions-test", exact: true })).toBeVisible();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("main question");
   await composer.press("Enter");
   await expect(page.getByText("ok: main question")).toBeVisible();
@@ -25,7 +25,7 @@ test("a side session starts from the project's row, runs apart, and closes back 
   await expect(page).toHaveTitle(`${projectName} · side session 1 — pi`);
   await expect(page.getByText("ok: main question")).toHaveCount(0);
 
-  await page.getByRole("combobox").selectOption({ label: "side-sessions-test/side-sessions-test" });
+  await expect(page.getByRole("button", { name: "Model: side-sessions-test/side-sessions-test", exact: true })).toBeVisible();
   await composer.fill("side question");
   await composer.press("Enter");
   await expect(page.getByText("ok: side question")).toBeVisible();

@@ -96,6 +96,17 @@ repository. A workspace holding one repository SHALL therefore behave exactly as
 - **THEN** The client refetches git_status (coalescing concurrent refetches)
 - **AND** tree badges and the header branch reflect the new state
 
+#### Scenario: StatusWithoutARepositoryIsEmpty
+- **GIVEN** Git recognizes the workspace as an ordinary directory without a repository
+- **WHEN** the client asks for status repeatedly, with or without a repository scope
+- **THEN** each request gets an empty status with its request ID and any supplied scope
+- **AND** a repository history request still fails when its repository is absent
+
+#### Scenario: StatusAfterTheLastRepositoryDisappears
+- **GIVEN** the last known worktree directory still exists but Git no longer recognizes it
+- **WHEN** status is read before the repository set is refreshed
+- **THEN** the status is empty and the obsolete repository is reported for rediscovery
+
 ### Requirement: WorktreeFileDiff
 
 The system SHALL provide, for a file under the browser root, its HEAD content and its

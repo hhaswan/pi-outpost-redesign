@@ -21,14 +21,14 @@ test.beforeEach(async ({ page }) => {
 test("loads and connects to the server that served it", async ({ page }) => {
   // The connection badge only reaches this state through an open WebSocket
   await expect(page.getByTitle("connected")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 });
 
 test("renders with its stylesheet applied", async ({ page }) => {
   // #38 shipped an interface that built cleanly and styled nothing. The composer
   // is laid out by Tailwind utilities, so an unstyled build leaves it at the
   // browser's default `display: block` with no padding.
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(composer).toBeVisible();
 
   const padding = await composer.evaluate((element) => getComputedStyle(element).paddingLeft);
@@ -41,7 +41,7 @@ test("reaches the workspace the server was given", async ({ page }) => {
 });
 
 test("keeps composer drafts with their project across a real workspace switch", async ({ page }) => {
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("primary draft");
 
   await page.getByTitle(/^Project:/).click();

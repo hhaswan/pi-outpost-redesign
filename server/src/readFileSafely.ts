@@ -17,18 +17,17 @@ function samePath(first: string, second: string): boolean {
   return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
-/** Read and size-check the same open regular file, without following symlinks or blocking on FIFOs. */
-export async function readFileSafely(target: string, maxBytes: number): Promise<BoundedFileRead> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("maxBytes must be a non-negative safe integer");
+/** Open a regular file at its canonical path. The caller owns the returned handle. */
+export async function openFileSafely(target: string) {
+  let transferred = false;
   const input = await fs.open(
     target,
     process.platform === "win32" ? "r" : fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | fsConstants.O_NOFOLLOW,
   ).catch(() => null);
-  if (input === null) return { kind: "missing" };
+  if (input === null) return { kind: "missing" } as const;
   try {
     const stat = await input.stat();
-    if (!stat.isFile()) return { kind: "not-file" };
-    if (stat.size > maxBytes) return { kind: "too-large", size: stat.size };
+    if (!stat.isFile()) return { kind: "not-file" } as const;
     // O_NOFOLLOW protects the leaf on POSIX; Node has no equivalent open flag on
     // Windows. Verify the opened file identity and canonical path after opening
     // on every platform, catching a swapped leaf or parent directory as well.
@@ -41,10 +40,28 @@ export async function readFileSafely(target: string, maxBytes: number): Promise<
       openedStat.dev !== pathStat.dev ||
       openedStat.ino === 0n ||
       openedStat.ino !== pathStat.ino ||
-      !samePath(realPath, target)
+      !samePath(realPath, target) ||
+      (process.platform === "linux" && !samePath(await fs.readlink(`/proc/self/fd/${input.fd}`), target))
     ) {
-      return { kind: "error", error: new Error("File changed or resolved through a symbolic link while opening") };
+      return { kind: "error", error: new Error("File changed or resolved through a symbolic link while opening") } as const;
     }
+    transferred = true;
+    return { kind: "ok", input, stat } as const;
+  } catch (error) {
+    return { kind: "error", error } as const;
+  } finally {
+    if (!transferred) await input.close().catch(() => undefined);
+  }
+}
+
+/** Read and size-check the same verified file without reopening its path. */
+export async function readFileSafely(target: string, maxBytes: number): Promise<BoundedFileRead> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("maxBytes must be a non-negative safe integer");
+  const opened = await openFileSafely(target);
+  if (opened.kind !== "ok") return opened;
+  const { input, stat } = opened;
+  try {
+    if (stat.size > maxBytes) return { kind: "too-large", size: stat.size };
     const chunks: Buffer[] = [];
     let bytesRead = 0;
     while (bytesRead <= maxBytes) {

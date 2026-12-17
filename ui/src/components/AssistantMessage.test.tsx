@@ -88,6 +88,24 @@ describe("AssistantMessage", () => {
       expect(screen.queryByText("weighing the options")).not.toBeInTheDocument();
     });
 
+    it("strips raw ANSI escapes from thinking text instead of printing them", () => {
+      const { container } = render(
+        <AssistantMessage item={item({ blocks: [{ type: "thinking", text: "\x1b[38;5;5mThinking:\x1b[39m weighing options" }] })} />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /thinking/ }));
+      expect(container.textContent).not.toContain("\x1b[");
+      expect(container.textContent).toContain("Thinking:");
+      expect(container.textContent).toContain("weighing options");
+    });
+
+    it("exposes the thinking toggle's open state via aria-expanded", () => {
+      setup({ item: item({ blocks: [{ type: "thinking", text: "weighing the options" }] }) });
+      const toggle = screen.getByRole("button", { name: /thinking/ });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+    });
+
     it("mixes thinking and answer in the order they arrived", () => {
       setup({
         item: item({
@@ -117,6 +135,18 @@ describe("AssistantMessage", () => {
       setup({ item: item({ blocks: [{ type: "thinking", text: "hmm" }] }) });
       expect(screen.queryByRole("button", { name: /copy/i })).not.toBeInTheDocument();
     });
+
+    // The bug this guards: with the copy button always in Tab order, tabbing into
+    // a long transcript from the header landed on the first message's copy button
+    // and the scroller jumped to the very top to bring it into view, even though
+    // nobody asked to see the top of the conversation.
+    it("keeps the copy button out of Tab order until the message is hovered", () => {
+      setup();
+      const button = screen.getByRole("button", { name: /copy/i });
+      expect(button).toHaveAttribute("tabindex", "-1");
+      fireEvent.mouseEnter(button.closest(".group")!);
+      expect(button).not.toHaveAttribute("tabindex");
+    });
   });
 
   describe("workspace references", () => {
@@ -144,6 +174,15 @@ describe("AssistantMessage", () => {
       const { onOpenFile } = setup({ item: item({ blocks: [{ type: "text", text: "see [main](src/main.ts)" }] }) });
       fireEvent.click(screen.getByRole("link", { name: "main" }));
       expect(onOpenFile).toHaveBeenCalledWith("src/main.ts");
+    });
+
+    it.each([
+      ["/home/reports/review%20notes.md#summary", "/home/reports/review notes.md"],
+      ["home/reports/review.md", "home/reports/review.md"],
+    ])("opens %s without changing its path origin", (href, expected) => {
+      const { onOpenFile } = setup({ item: item({ blocks: [{ type: "text", text: `[report](${href})` }] }) });
+      fireEvent.click(screen.getByRole("link", { name: "report" }));
+      expect(onOpenFile).toHaveBeenCalledWith(expected);
     });
 
     it("sends an external link to a new tab, safely", () => {

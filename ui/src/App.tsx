@@ -1,8 +1,7 @@
-import { CliSessions } from "./components/CliSessions";
-import { AgentsPanel } from "./components/AgentsPanel";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { ActivityStrip } from "./components/ActivityStrip";
+import { SwitchingPane } from "./components/SwitchingPane";
 import { ChangesNotice } from "./components/ChangesNotice";
 import { ReplyConformanceContext } from "./components/ReplyStructuredExchange";
 import { StructuredAppearanceContext } from "./presentations/structuredAppearance";
@@ -12,9 +11,19 @@ import type { OutcomeTarget, Theme, WireImage } from "@pi-outpost/shared";
 import { AssistantMessage } from "./components/AssistantMessage";
 import { CompactionBoundary } from "./components/CompactionBoundary";
 import { CustomMessageCard } from "./components/CustomMessageCard";
-import { MCPManager } from "./components/MCPManager";
 import { OlderMessages } from "./components/OlderMessages";
-import { SessionAnalysisPanel } from "./components/SessionAnalysis";
+import {
+  agentsPanel,
+  cliSessionsPanel,
+  fileViewerPanel,
+  gitCommitViewPanel,
+  gitFileHistoryPanel,
+  mcpManagerPanel,
+  prefetchPanelsWhenIdle,
+  securitySettingsPanel,
+  sessionAnalysisPanel,
+  terminalPanel,
+} from "./components/lazyPanels";
 import { ThemeContext } from "./theme/ThemeContext";
 import { useConversationJump } from "./useConversationJump";
 import {
@@ -46,9 +55,6 @@ import { ExtensionDialog } from "./components/ExtensionDialog";
 import { SandboxGrantDialog } from "./components/SandboxGrantDialog";
 import { ExtensionNotifications } from "./components/ExtensionNotifications";
 import { ExtensionWidgets } from "./components/ExtensionWidgets";
-import { FileViewer } from "./components/FileViewer";
-import { GitCommitView } from "./components/GitCommitView";
-import { GitFileHistory } from "./components/GitFileHistory";
 import { Header } from "./components/Header";
 import { useWorkspaceNotifications } from "./useWorkspaceNotifications";
 import { ServerPathPicker } from "./components/ServerPathPicker";
@@ -57,9 +63,7 @@ import { ModelBar } from "./components/ModelBar";
 import { Onboarding } from "./components/Onboarding";
 import { Sidebar } from "./components/Sidebar";
 import { TokenGate } from "./components/TokenGate";
-import { SecuritySettings } from "./components/SecuritySettings";
 import { WorkPlanPanel } from "./components/WorkPlanPanel";
-import { TerminalPanel } from "./components/TerminalPanel";
 import { OutcomePanel } from "./components/OutcomePanel";
 import { useAgent } from "./useAgent";
 import { useViewport } from "./useViewport";
@@ -68,6 +72,18 @@ import { Sheet } from "./components/Sheet";
 import { ConfirmDialog, confirmCopy, type ConversationConfirm } from "./components/ConfirmDialog";
 import { PhoneNav, type PhoneSurface } from "./components/PhoneNav";
 import { SessionList } from "./components/Header";
+
+// The heavy panels, each fetched as its own chunk. Bound to the names the markup
+// below already used, so only the import changes: see components/lazyPanels.ts.
+const CliSessions = cliSessionsPanel.Panel;
+const FileViewer = fileViewerPanel.Panel;
+const GitCommitView = gitCommitViewPanel.Panel;
+const GitFileHistory = gitFileHistoryPanel.Panel;
+const TerminalPanel = terminalPanel.Panel;
+const SessionAnalysisPanel = sessionAnalysisPanel.Panel;
+const SecuritySettings = securitySettingsPanel.Panel;
+const AgentsPanel = agentsPanel.Panel;
+const MCPManager = mcpManagerPanel.Panel;
 
 export interface AppHandle {
   setTheme(theme: Theme): void;
@@ -113,7 +129,7 @@ function WorkingIndicator({ label }: { label: string }) {
     <div className="flex justify-end px-4" role="status" aria-live="polite">
       <div className="flex items-center gap-2 py-1">
         <span className="inline-block h-4 w-4 animate-spin rounded-full border-[3px] border-zinc-300 border-t-blue-500 dark:border-zinc-600 dark:border-t-blue-400 motion-reduce:animate-pulse" />
-        <span className="text-xs text-zinc-400 dark:text-zinc-500">{label}</span>
+        <span className="text-xs text-zinc-600 dark:text-zinc-500">{label}</span>
       </div>
     </div>
   );
@@ -163,6 +179,7 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
     respondToGrant,
     dismissNotification,
     listDirectory,
+    setFilesPanelOpen,
     refreshFileTree,
     readFile,
     searchContent,
@@ -258,12 +275,24 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
     setPendingUploads([]);
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [boundKey]);
+  // The lazy panels are fetched while the browser is idle, once the session is up:
+  // the first paint is not competing with them, and a reader who then opens a file
+  // or the terminal finds the chunk already in memory.
+  useEffect(() => {
+    if (!state.connected) return;
+    return prefetchPanelsWhenIdle();
+  }, [state.connected]);
   const [cliSessionsOpen, setCliSessionsOpen] = useState(false);
   useEffect(() => { setCliSessionsOpen(false); }, [boundKey, state.sessionId]);
   const [agentsOpen, setAgentsOpen] = useState(false);
   useEffect(() => { setAgentsOpen(false); }, [boundKey]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMounted, setSidebarMounted] = useState(false);
+  // What the Files panel is showing is what the client subscribes to and re-lists:
+  // a closed panel displays no directory, so it asks the server for none.
+  useEffect(() => {
+    setFilesPanelOpen(sidebarOpen);
+  }, [sidebarOpen, setFilesPanelOpen]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   // Paths the composer's draft names with `@`: they reference a file as surely as a chip does
   const [draftMentions, setDraftMentions] = useState<string[]>([]);
@@ -1041,6 +1070,8 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
       tree={state.fileTree}
       openFile={state.openFile}
       writableRoot={state.writableRoot}
+      absoluteRoot={state.root}
+      pathSeparator={state.pathSeparator}
       gitFiles={state.gitStatus?.files}
       attachedPaths={attachedPaths}
       onExpand={listDirectory}
@@ -1096,6 +1127,8 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
           key={state.openFile.path}
           file={state.openFile}
           writableRoot={state.writableRoot}
+          absoluteRoot={state.root}
+          pathSeparator={state.pathSeparator}
           docxTemplate={state.docxTemplate}
           isStreaming={state.isStreaming}
           onDirtyChange={setViewerDirty}
@@ -1357,7 +1390,10 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
             onToggleTerminal={terminalEnabled ? () => setTerminalOpen((prev) => !prev) : undefined}
             compact={isNarrowViewport}
             // On the start screen no conversation is chosen yet: show none of the connected one.
-            sessionName={state.startScreen ? undefined : state.sessionName}
+            // A switch in flight shows where it is going: the title of the session being
+            // left, over a pane that is loading another one, is the wrong fact.
+            sessionName={state.startScreen ? undefined : state.switching ? (state.switchTarget?.name ?? "Opening a conversation") : state.sessionName}
+            sessionLoading={state.switching}
             {...(!embedded && !state.workspaceLocked ? { onOpenCliSessions: () => setCliSessionsOpen(true) } : {})}
             {...(!embedded ? { onOpenAgents: () => setAgentsOpen(true) } : {})}
             workPlanChip={state.workPlan && !state.startScreen && !isNarrowViewport && !workPlanDisplayedOpen && (
@@ -1428,17 +1464,30 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
             onWheel={handleScrollGesture}
             onTouchStart={handleScrollGesture}
             onKeyDown={handleScrollGesture}
-            /* During a switch the outgoing conversation fades and holds rather than
-               emptying: a blank pane makes a switch read as a page reload, which is
-               the one thing this transition exists to avoid. No skeleton — the old
-               content stays until the new arrives.
+            aria-busy={state.switching || undefined}
+            /* During a switch the outgoing conversation is taken off screen, not
+               faded: a dimmed transcript is still a transcript — it scrolls, it can
+               be copied from and replied to — and a switch out of a loaded session
+               takes long enough that a reader acts on it. `SwitchingPane` names the
+               destination and the stage instead, at a fixed height so the arriving
+               transcript shifts nothing.
                `relative`: the containing block of what is positioned inside the transcript —
                screen-reader-only text (`sr-only` is `position: absolute`) first. Without it
                such text is placed against the page, at its spot far down the conversation,
                outside this scroller's clipping, and the page grows a second scrollbar. */
-            className={`relative flex-1 overflow-y-auto transition-opacity duration-150 ${state.switching ? "opacity-40" : "opacity-100"} ${analysisOpen ? "md:pr-[26rem]" : state.workPlan && workPlanDisplayedOpen ? "md:pr-[23rem]" : ""}`}
+            className={`relative flex-1 overflow-y-auto ${analysisOpen ? "md:pr-[26rem]" : state.workPlan && workPlanDisplayedOpen ? "md:pr-[23rem]" : ""}`}
           >
-            <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-6 md:[@media(max-height:900px)]:pt-3">
+            {state.switching && <SwitchingPane title={state.switchTarget?.name ?? null} stage="transcript" />}
+            {/* `hidden` as a class, not only the attribute: the attribute's UA rule
+                loses to the `flex` utility, which is how a "hidden" transcript used
+                to stay on screen. */}
+            <div
+              hidden={state.switching}
+              // `pb-14`: room for the floating "↓ Latest" button below the last
+              // message, so it sits in its own margin instead of over the last
+              // line's text.
+              className={state.switching ? "hidden" : "mx-auto flex max-w-3xl flex-col gap-3 px-4 pb-14 pt-6 md:[@media(max-height:900px)]:pt-3"}
+            >
               {/* A new tab: nothing of the project it connected to until the user picks. */}
               {state.startScreen ? (state.workspace && (
                 <StartScreen
@@ -1450,7 +1499,7 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
                 />
               )) : <>
               {state.items.length === 0 && (
-                <div className="mt-24 text-center text-zinc-500 dark:text-zinc-600">
+                <div className="mt-24 text-center text-zinc-500 dark:text-zinc-400">
                   <div className="mb-2 text-4xl">{state.branding.title ?? "π"}</div>
                   {state.agentStarting ? (
                     // Files first: the tree and the files of this project work already;
@@ -1652,14 +1701,14 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
               drawer, so the button centres on the conversation the reader can
               see rather than on the region the drawer is sitting in. */}
           <div
-            className={`pointer-events-none absolute inset-x-0 bottom-4 z-0 flex justify-center ${analysisOpen || outcomeOpen ? "md:pr-[26rem]" : state.workPlan && workPlanDisplayedOpen ? "md:pr-[23rem]" : ""}`}
+            className={`pointer-events-none absolute inset-x-0 bottom-3 z-0 flex justify-center ${analysisOpen || outcomeOpen ? "md:pr-[26rem]" : state.workPlan && workPlanDisplayedOpen ? "md:pr-[23rem]" : ""}`}
           >
           {!atBottom && (
             <button
               type="button"
               onClick={scrollToLatest}
               aria-label="Scroll to the latest message"
-              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white/95 px-3 py-1.5 text-xs text-zinc-600 shadow-lg backdrop-blur transition-colors hover:bg-zinc-50 hover:opacity-80 transition-opacity motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white/95 px-3 py-1.5 text-xs text-zinc-600 shadow-lg ring-1 ring-black/5 backdrop-blur transition-colors hover:bg-zinc-50 hover:opacity-80 transition-opacity motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:ring-white/10"
             >
               <span aria-hidden>↓</span>
               Latest

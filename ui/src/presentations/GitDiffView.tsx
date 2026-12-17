@@ -21,7 +21,7 @@ function ActionButton({ onClick, children }: { onClick: () => void; children: st
     <button
       type="button"
       onClick={onClick}
-      className="rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
+      className="rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
     >
       {children}
     </button>

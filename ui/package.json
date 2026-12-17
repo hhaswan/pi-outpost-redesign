@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./App": "./src/App.tsx",
     "./components/*": "./src/components/*",
     "./theme/*": "./src/theme/*",
     "./util/*": "./src/util/*"

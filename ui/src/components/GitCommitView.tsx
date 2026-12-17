@@ -43,7 +43,7 @@ export function GitCommitView({ show, onClose }: { show: GitShowState; onClose: 
           onClick={onClose}
           title="Close (Esc)"
           aria-label="Close commit diff"
-          className="shrink-0 px-1 text-sm text-zinc-400 hover:text-zinc-600 dark:text-zinc-600 dark:hover:text-zinc-300"
+          className="shrink-0 px-1 text-sm text-zinc-400 hover:text-zinc-600 dark:text-zinc-400 dark:hover:text-zinc-300"
         >
           ✕
         </button>

@@ -1,7 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, within, waitFor, act } from "@testing-library/react";
 import type { DirEntry, GitFileState } from "@pi-outpost/shared";
-import { FileTree } from "./FileTree";
+import { FileTree, READ_ONLY_ROW_TEXT } from "./FileTree";
 import { UploadContextChangedError } from "../uploads";
 import type { DirState } from "../useAgent";
 
@@ -37,6 +37,14 @@ function setup(overrides: Partial<Props> = {}) {
  * straight onto the directory name with no separator.
  */
 const dirToggle = (name: string) => screen.getByRole("button", { name: new RegExp(`^[▸▾]\\s*${name}\\s*\\d*$`) });
+
+/**
+ * Which halves of the read-only dim pair a row label carries, in the constant's
+ * own order. Returning the tokens rather than a boolean keeps the assertion exact:
+ * a row dimmed in one theme only, or dimmed with some other grey, fails.
+ */
+const dimTokens = (element: Element) =>
+  READ_ONLY_ROW_TEXT.split(" ").filter((token) => element.className.split(/\s+/).includes(token));
 
 /** Open a row's actions menu from its ⋯ control and return the menu. */
 function openMenu(name: string) {
@@ -129,26 +137,33 @@ describe("FileTree", () => {
   describe("the writable zone", () => {
     it("dims nothing when there is no sandbox", () => {
       setup({ writableRoot: undefined });
-      // Match the light-mode token only: dark:text-zinc-400 is what an *undimmed*
-      // row carries, so a bare /zinc-400/ would pass on either
-      expect(screen.getByText("readme.md").className).not.toMatch(/(^|\s)text-zinc-400\b/);
+      // Both halves of the dim pair, so the check cannot pass on a theme the row
+      // is not being rendered in: an undimmed row carries neither.
+      expect(dimTokens(screen.getByText("readme.md"))).toEqual([]);
+      expect(screen.getByText("readme.md").className).toMatch(/(^|\s)text-zinc-700\b/);
     });
 
     it("dims everything when the sandbox is read-only", () => {
       setup({ writableRoot: null });
-      expect(screen.getByText("readme.md").className).toMatch(/(^|\s)text-zinc-400\b/);
+      expect(dimTokens(screen.getByText("readme.md"))).toEqual(READ_ONLY_ROW_TEXT.split(" "));
     });
 
     it("dims only what sits outside the writable subtree", () => {
       setup({ writableRoot: "src" });
       fireEvent.click(dirToggle("src"));
-      expect(screen.getByText("main.ts").className).not.toMatch(/(^|\s)text-zinc-400\b/);
-      expect(screen.getByText("readme.md").className).toMatch(/(^|\s)text-zinc-400\b/);
+      expect(dimTokens(screen.getByText("main.ts"))).toEqual([]);
+      expect(dimTokens(screen.getByText("readme.md"))).toEqual(READ_ONLY_ROW_TEXT.split(" "));
     });
 
     it("does not treat a sibling sharing a prefix as inside the zone", () => {
       setup({ tree: { "": [file("src-generated.ts")] }, writableRoot: "src" });
-      expect(screen.getByText("src-generated.ts").className).toMatch(/(^|\s)text-zinc-400\b/);
+      expect(dimTokens(screen.getByText("src-generated.ts"))).toEqual(READ_ONLY_ROW_TEXT.split(" "));
+    });
+
+    it("Contrast of the dim: keeps read-only rows above the WCAG AA floor in both themes", () => {
+      // zinc-400 on slate-50 was 2.5:1 and zinc-600 on slate-900 was 2.5:1 — the
+      // audit's unreadable pair. zinc-500/zinc-400 is 4.6:1 / 7.0:1.
+      expect(READ_ONLY_ROW_TEXT).toBe("text-zinc-500 dark:text-zinc-400");
     });
   });
 
@@ -652,11 +667,13 @@ describe("creating", () => {
     expect(queryMenuItem(/^New (file|folder)…/)).toBeNull();
   });
 
-  it("offers nothing at all when the sandbox is read-only — a folder with no action has no ⋯ either", () => {
+  it("offers no creation or mutation when the sandbox is read-only, but its ⋯ still offers Copy relative path", () => {
     render(<FileTree tree={tree()} onExpand={vi.fn()} onSelectFile={vi.fn()} writableRoot={null} {...creators()} />);
 
     expect(screen.queryByRole("button", { name: /New (file|folder)/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Actions for src" })).toBeNull();
+    // Copying never mutates anything, so a read-only folder still offers it — its ⋯ is not absent.
+    fireEvent.click(screen.getByRole("button", { name: "Actions for src" }));
+    expect(screen.getByRole("menuitem", { name: "Copy relative path" })).toBeInTheDocument();
   });
 
   it("reports the joined path for a file", () => {
@@ -990,7 +1007,7 @@ describe("the actions menu", () => {
     const menu = openMenu("readme.md");
     expect(within(menu).getAllByRole("group").map((group) => within(group).getAllByRole("menuitem").map(symbolAndName))).toEqual([
       ["↵ Open", "± Show diff", "↗ Open with associated app", "⌂ Show in file manager"],
-      ["@ Reference in prompt", "⤓ Download"],
+      ["@ Reference in prompt", "⤓ Download", "⧉ Copy relative path"],
       ["✎ Rename…", "→ Move to…"],
       ["× Delete…"],
     ]);
@@ -1066,6 +1083,103 @@ describe("the actions menu", () => {
   });
 });
 
+describe("copy path", () => {
+  beforeEach(() => {
+    Object.assign(global.navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } });
+  });
+
+  it("offers only Copy relative path when the server's absolute root is not known", () => {
+    everything();
+    openMenu("readme.md");
+    expect(menuItem("Copy relative path")).toBeInTheDocument();
+    expect(queryMenuItem("Copy path")).not.toBeInTheDocument();
+  });
+
+  it("offers both once the server's absolute root and separator are known", () => {
+    everything({ absoluteRoot: "/home/user/proj", pathSeparator: "/" });
+    openMenu("readme.md");
+    expect(menuItem("Copy path")).toBeInTheDocument();
+    expect(menuItem("Copy relative path")).toBeInTheDocument();
+  });
+
+  it("offers both on a read-only file and on a symbolic link", () => {
+    everything({ absoluteRoot: "/proj", pathSeparator: "/", writableRoot: "src", tree: { "": [file("readme.md"), { ...file("link.ts"), type: "symlink-file" }] } });
+    openMenu("readme.md");
+    expect(menuItem("Copy path")).toBeInTheDocument();
+    expect(menuItem("Copy relative path")).toBeInTheDocument();
+    openMenu("link.ts");
+    expect(menuItem("Copy path")).toBeInTheDocument();
+    expect(menuItem("Copy relative path")).toBeInTheDocument();
+  });
+
+  it("copies the relative path and reports it, aria-live", async () => {
+    everything();
+    choose("readme.md", "Copy relative path");
+    expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("readme.md");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied relative path"));
+  });
+
+  it("copies the absolute path, joined with the server's own separator", async () => {
+    everything({ absoluteRoot: "C:\\proj", pathSeparator: "\\" });
+    fireEvent.click(dirToggle("src"));
+    choose("main.ts", "Copy path");
+    expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("C:\\proj\\src\\main.ts");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied path"));
+  });
+
+  it("ACopiedPathBelongsToTheProjectOnScreen: the absolute path follows the root the tree was given", async () => {
+    // Two projects, one tree component: a copy must be built from the root currently
+    // on screen, not from whichever root was there when the menu was first opened.
+    const { rerender } = everything({ absoluteRoot: "/tmp/project-a", pathSeparator: "/" });
+    choose("readme.md", "Copy path");
+    expect(global.navigator.clipboard.writeText).toHaveBeenLastCalledWith("/tmp/project-a/readme.md");
+
+    rerender(
+      <FileTree
+        tree={{ "": [file("readme.md")] }}
+        absoluteRoot="/tmp/project-b"
+        pathSeparator="/"
+        onExpand={vi.fn()}
+        onSelectFile={vi.fn()}
+        onSelectDiff={vi.fn()}
+        onToggleAttachPath={vi.fn()}
+      />,
+    );
+    choose("readme.md", "Copy path");
+    expect(global.navigator.clipboard.writeText).toHaveBeenLastCalledWith("/tmp/project-b/readme.md");
+  });
+
+  it("CopyASelection: one path per line, in the selection's order", async () => {
+    everything({ tree: flat });
+    fireEvent.click(label("a"));
+    fireEvent.click(label("c"), { shiftKey: true });
+    choose("a", "Copy 3 relative paths");
+    expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("a\nb\nc");
+  });
+
+  it("reports a refusal honestly instead of claiming success", async () => {
+    global.navigator.clipboard.writeText = vi.fn(() => Promise.reject(new Error("denied")));
+    document.execCommand = vi.fn(() => false);
+    everything();
+    choose("readme.md", "Copy relative path");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Copy failed"));
+  });
+
+  it("KeyboardCopiesTheFocusedRow: Ctrl/Cmd+Shift+C copies the relative path, the Alt variant the absolute one", async () => {
+    everything({ absoluteRoot: "/home/user/proj", pathSeparator: "/" });
+    fireEvent.keyDown(label("readme.md"), { key: "c", ctrlKey: true, shiftKey: true });
+    expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("readme.md");
+    fireEvent.keyDown(label("readme.md"), { key: "c", ctrlKey: true, shiftKey: true, altKey: true });
+    expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("/home/user/proj/readme.md");
+  });
+
+  it("the Alt (absolute) shortcut does nothing without a known absolute root", () => {
+    everything();
+    fireEvent.keyDown(label("readme.md"), { key: "C", ctrlKey: true, shiftKey: true, altKey: true });
+    expect(global.navigator.clipboard.writeText).not.toHaveBeenCalled();
+  });
+});
+
 describe("folders at parity", () => {
   it("AFolderRowsMenu: a writable folder offers everything a file does that a folder can take", () => {
     everything();
@@ -1076,6 +1190,7 @@ describe("folders at parity", () => {
       "⌂ Show in file manager",
       "@ Reference in prompt",
       "⤓ Download as .zip",
+      "⧉ Copy relative path",
       "✎ Rename…",
       "→ Move to…",
       "× Delete…",
@@ -1375,7 +1490,15 @@ describe("the selection bar", () => {
       "Clear the selection",
     ]);
     openMenu("b");
-    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("aria-label") ?? within(item).getByText(/\w/, { selector: "span:not([aria-hidden])" }).textContent)).toEqual(barButtons().slice(0, -1));
+    // The row's own menu holds everything the bar does, and Copy relative path besides —
+    // copying is not among the bar's own actions (see BAR_LABEL).
+    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("aria-label") ?? within(item).getByText(/\w/, { selector: "span:not([aria-hidden])" }).textContent)).toEqual([
+      "Reference 3 items in prompt",
+      "Download 3 items as .zip",
+      "Copy 3 relative paths",
+      "Move 3 items to…",
+      "Delete 3 items…",
+    ]);
   });
 
   it("DeleteFromTheBar: one confirmation, one batch, and the bar goes away", () => {
@@ -1629,5 +1752,85 @@ describe("destination picking", () => {
     expect(screen.queryByRole("button", { name: "Move here: ro" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move here: w" })).toBeNull();
     expect(screen.getByRole("button", { name: "Move here: inbox" })).toBeInTheDocument();
+  });
+
+  /**
+   * A directory with ten thousand entries in it is an ordinary directory — /tmp is
+   * one — and every one of its rows used to be mounted at once.
+   */
+  describe("a very large listing", () => {
+    const many = (count: number, prefix = "f"): DirEntry[] =>
+      Array.from({ length: count }, (_, index) => file(`${prefix}${String(index).padStart(5, "0")}.txt`));
+    /** The rows actually in the DOM, by the path each carries. */
+    const renderedPaths = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-row-path]")).map((row) => row.dataset.rowPath ?? "");
+
+    it("OnlyTheVisibleWindowIsRendered: 10.000 entries mount a screenful of rows, not 10.000", () => {
+      setup({ tree: { "": many(10_000) } });
+      const paths = renderedPaths();
+      expect(paths.length).toBeGreaterThan(5);
+      expect(paths.length).toBeLessThan(80);
+      expect(paths[0]).toBe("f00000.txt");
+      // The panel as a whole stays far under the 400 nodes the plan allows.
+      expect(document.querySelectorAll("*").length).toBeLessThan(400);
+      // The rows that are not rendered are still accounted for: the row that is
+      // says which of how many siblings it is.
+      const first = document.querySelector<HTMLElement>('[data-row-path="f00000.txt"]');
+      expect(first).toHaveAttribute("role", "treeitem");
+      expect(first).toHaveAttribute("aria-level", "1");
+      expect(first).toHaveAttribute("aria-posinset", "1");
+      expect(first).toHaveAttribute("aria-setsize", "10000");
+    });
+
+    it("ScrollToAnItemOutsideTheWindow: opening a file far down the listing renders its row", async () => {
+      setup({ tree: { "": many(10_000) }, openFilePath: "f09000.txt" });
+      await waitFor(() => expect(document.querySelector('[data-row-path="f09000.txt"]')).not.toBeNull());
+      expect(screen.getByText("f09000.txt")).toBeInTheDocument();
+      expect(renderedPaths().length).toBeLessThan(80);
+    });
+
+    it("KeyboardNavigationReachesAnItemOutsideTheWindow: End focuses the last row", async () => {
+      setup({ tree: { "": many(10_000) } });
+      const first = screen.getByText("f00000.txt").closest("button")!;
+      first.focus();
+      fireEvent.keyDown(first, { key: "End" });
+      await waitFor(() => {
+        const last = document.querySelector<HTMLElement>('[data-row-path="f09999.txt"]');
+        expect(last).not.toBeNull();
+        expect(last?.contains(document.activeElement)).toBe(true);
+      });
+      expect(renderedPaths().length).toBeLessThan(80);
+    });
+
+    it("ArrowKeysWalkTheRowsAndOpenAFolder: Down moves on, Right opens, Left closes", async () => {
+      const { onExpand } = setup({ tree: { "": [file("a.txt"), dir("big")] } });
+      const firstRow = screen.getByText("a.txt").closest("button")!;
+      firstRow.focus();
+      fireEvent.keyDown(firstRow, { key: "ArrowDown" });
+      await waitFor(() => expect(document.querySelector<HTMLElement>('[data-row-path="big"]')?.contains(document.activeElement)).toBe(true));
+      const folder = dirToggle("big");
+      fireEvent.keyDown(folder, { key: "ArrowRight" });
+      expect(onExpand).toHaveBeenCalledWith("big");
+      fireEvent.keyDown(folder, { key: "ArrowLeft" });
+      expect(dirToggle("big")).toHaveAccessibleName(/^▸/);
+    });
+
+    it("CollapsingALargeFolderDropsItsRows: closing it leaves only the root's rows", () => {
+      setup({ tree: { "": [dir("big"), file("z.txt")], big: many(10_000, "b") } });
+      fireEvent.click(dirToggle("big"));
+      expect(renderedPaths().length).toBeGreaterThan(5);
+      expect(document.querySelector('[data-row-path="big/b00000.txt"]')).not.toBeNull();
+      fireEvent.click(dirToggle("big"));
+      expect(renderedPaths()).toEqual(["big", "z.txt"]);
+    });
+
+    it("AClosedPanelRendersNoRows: the tree keeps what was open and mounts nothing", () => {
+      const { rerender } = render(<FileTree tree={{ "": many(10_000) }} onExpand={vi.fn()} onSelectFile={vi.fn()} />);
+      expect(renderedPaths().length).toBeGreaterThan(5);
+      rerender(<FileTree hidden tree={{ "": many(10_000) }} onExpand={vi.fn()} onSelectFile={vi.fn()} />);
+      expect(renderedPaths()).toEqual([]);
+      rerender(<FileTree tree={{ "": many(10_000) }} onExpand={vi.fn()} onSelectFile={vi.fn()} />);
+      expect(renderedPaths().length).toBeGreaterThan(5);
+    });
   });
 });

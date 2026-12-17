@@ -29,10 +29,19 @@ export function ProcessGroup({ entries, showTools, showReasoning, dispatch, high
   const notices = visible.filter(({ item }) => item.kind === "custom").length;
   return (
     <div className="max-w-full self-start rounded-xl border border-zinc-200 bg-zinc-50 text-xs dark:border-zinc-800 dark:bg-zinc-900/60">
+      {/* The dot alone carries the status by colour; `title` gives a mouse user the
+          word for it, and the sr-only span gives a screen reader the same word
+          without repeating "running" a second time when the visible label already
+          says so. */}
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex items-center gap-2 px-3 py-1.5 text-left text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-        <span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-amber-400" : errors ? "bg-red-500" : "bg-emerald-500"}`} />
+        <span
+          title={running ? "running" : errors ? "finished with errors" : "finished"}
+          className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-amber-400" : errors ? "bg-red-500" : "bg-emerald-500"}`}
+        >
+          {!running && <span className="sr-only">{errors ? "finished with errors" : "finished"}</span>}
+        </span>
         <span>Process · {tools} tools{thoughts ? ` · ${thoughts} thinking` : ""}{notices ? ` · ${notices} notification` : ""}{running ? " · running" : ""}</span>
       </button>
       <div className={open ? "flex flex-col gap-1.5 border-t border-zinc-200 p-2 dark:border-zinc-800" : undefined}>

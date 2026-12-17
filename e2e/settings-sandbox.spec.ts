@@ -33,8 +33,8 @@ test("Settings keeps the agent's sandbox and external resource access in sync", 
 
   // The model calls the real `ls` tool. Its result is captured at the provider
   // boundary, after tool execution, rather than inferred from the snapshot.
-  await page.getByRole("combobox").selectOption({ label: "sandbox-settings-test/sandbox-settings-test" });
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  await expect(page.getByRole("button", { name: "Model: sandbox-settings-test/sandbox-settings-test", exact: true })).toBeVisible();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("List the files in your sandbox.");
   await composer.press("Enter");
   await expect.poll(async () => readFile(process.env.PI_E2E_SETTINGS_SANDBOX_LOG!, "utf8").catch(() => "")).toContain("moved.txt");
@@ -60,9 +60,9 @@ test("Settings keeps the agent's sandbox and external resource access in sync", 
   await page.getByRole("button", { name: "Close agent resources" }).click();
 
   // Adding the resource replaces the session, which intentionally reapplies the
-  // configured default model. Select the deterministic tool-calling provider for
-  // the verification turn as well.
-  await page.getByRole("combobox").selectOption({ label: "sandbox-settings-test/sandbox-settings-test" });
+  // configured default model. Verify the deterministic tool-calling provider
+  // is selected for the next turn as well.
+  await expect(page.getByRole("button", { name: "Model: sandbox-settings-test/sandbox-settings-test", exact: true })).toBeVisible();
   await composer.fill("Read the matching skill before answering.");
   await composer.press("Enter");
   await expect.poll(async () => readFile(process.env.PI_E2E_SETTINGS_SANDBOX_LOG!, "utf8").catch(() => "")).toContain("E2E_OUTSIDE_SKILL_BODY");

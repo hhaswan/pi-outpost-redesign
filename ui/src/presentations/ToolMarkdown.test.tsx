@@ -7,7 +7,7 @@ describe("tool markdown safety", () => {
   it("A tool prints markdown containing raw HTML: renders markdown but leaves HTML inert and visible as text", () => {
     const html = '<script>alert(1)</script><img src=x onerror="alert(2)">';
     const output = JSON.stringify({ __pi_render: { text: `**Tool summary**\n\n${html}` } });
-    const { container } = render(<ToolCard item={{ kind: "tool", toolCallId: "markdown", toolName: "custom", output }} />);
+    const { container } = render(<ToolCard item={{ kind: "tool", toolCallId: "markdown", toolName: "custom", args: {}, output }} />);
     expect(container.querySelector("strong")?.textContent).toBe("Tool summary");
     expect(container.textContent).toContain(html);
     expect(container.querySelector("script, img, [onerror]")).toBeNull();

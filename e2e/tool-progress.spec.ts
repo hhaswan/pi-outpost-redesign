@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { leaveStartScreen } from "./startScreen";
 
 async function prompt(page: import("@playwright/test").Page, text: string) {
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill(text);
   await composer.press("Enter");
@@ -16,8 +16,9 @@ test("a running tool shows a determinate progress bar that advances and then cle
   // The scripted RPC child runs a tool that reports a rising 0..1 fraction —
   // the offline stand-in for an extension tool calling onUpdate().
   await prompt(page, "run the demo");
+  await page.getByRole("button", { name: /Process ·/, expanded: false }).click();
 
-  const bar = page.getByRole("progressbar");
+  const bar = page.getByRole("progressbar", { name: "crawl progress" });
   await expect(bar).toBeVisible();
 
   // It appears determinate and partway, not full.

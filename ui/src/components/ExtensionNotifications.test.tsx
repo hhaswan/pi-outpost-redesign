@@ -66,6 +66,19 @@ describe("ExtensionNotifications", () => {
     }
   });
 
+  it("sits above the composer and clamps a long advisory to two lines", () => {
+    const { container } = render(
+      <ExtensionNotifications
+        notifications={[{ id: "1", message: "A very long advisory ".repeat(20), notifyType: "warning" }]}
+        onDismiss={vi.fn()}
+      />,
+    );
+    // Bottom right, not over the Work Plan and the drawers in the top right.
+    expect(container.firstElementChild!.className).toContain("bottom-24");
+    const text = screen.getByTitle(/A very long advisory/);
+    expect(text.className).toContain("line-clamp-2");
+  });
+
   it("dismisses on demand from the close button", () => {
     const onDismiss = vi.fn();
     render(<ExtensionNotifications notifications={[{ id: "1", message: "Manual", notifyType: "info" }]} onDismiss={onDismiss} />);

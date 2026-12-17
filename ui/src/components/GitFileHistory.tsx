@@ -175,7 +175,7 @@ export function GitFileHistory({ history, diff, dirty, onFetchDiff, onClearDiff,
             type="button"
             onClick={swap}
             title="Compare the other way round"
-            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             ⇄ swap
           </button>
@@ -184,7 +184,7 @@ export function GitFileHistory({ history, diff, dirty, onFetchDiff, onClearDiff,
           <button
             type="button"
             onClick={clear}
-            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             clear
           </button>
@@ -194,7 +194,7 @@ export function GitFileHistory({ history, diff, dirty, onFetchDiff, onClearDiff,
           onClick={onClose}
           title="Close (Esc)"
           aria-label="Close file history"
-          className="shrink-0 px-1 text-sm text-zinc-400 hover:text-zinc-600 dark:text-zinc-600 dark:hover:text-zinc-300"
+          className="shrink-0 px-1 text-sm text-zinc-600 hover:text-zinc-600 dark:text-zinc-400 dark:hover:text-zinc-300"
         >
           ✕
         </button>
@@ -294,7 +294,9 @@ function Cap({ label, className }: { label: string; className: string }) {
 }
 
 const ACTION_CLASS =
-  "shrink-0 rounded px-1 py-0.5 text-[10px] text-zinc-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 aria-disabled:cursor-default aria-disabled:opacity-30 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-zinc-200";
+  // Size kept at 10px: these pills sit beside the dense history row at its fixed
+  // ROW_H, and text-xs risked pushing a tight row's content. Colour is fixed.
+  "shrink-0 rounded px-1 py-0.5 text-[10px] text-zinc-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 aria-disabled:cursor-default aria-disabled:opacity-30 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-zinc-200";
 
 interface HistoryRowProps {
   row: FileGraphRow;
@@ -345,7 +347,7 @@ function HistoryRow({ row, laneCount, role, isFocused, onSelect, onFocus, ref }:
           <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-300" title={entry.subject}>
             {entry.subject}
           </span>
-          <span className="shrink-0 text-[10px] text-zinc-400 dark:text-zinc-600">
+          <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-400">
             {entry.author} · {relativeDate(entry.date)}
           </span>
           <span
@@ -389,10 +391,10 @@ function HistoryRow({ row, laneCount, role, isFocused, onSelect, onFocus, ref }:
 
 function DiffPane({ diff, base, target }: { diff: GitFileDiffState | null; base: GitRevision | null; target: GitRevision | null }) {
   if (base === null && target === null) {
-    return <p className="text-sm text-zinc-400 dark:text-zinc-600">Pick a commit to see what changed.</p>;
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Pick a commit to see what changed.</p>;
   }
   if (base === null || target === null) {
-    return <p className="text-sm text-zinc-400 dark:text-zinc-600">Now pick the version to compare it against.</p>;
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Now pick the version to compare it against.</p>;
   }
   if (diff?.status === "error") {
     return (
@@ -401,16 +403,16 @@ function DiffPane({ diff, base, target }: { diff: GitFileDiffState | null; base:
       </div>
     );
   }
-  if (diff === null) return <p className="text-sm text-zinc-400 dark:text-zinc-600">Loading…</p>;
+  if (diff === null) return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
   if (diff.status === "loaded" && diff.beforeText === diff.afterText) {
-    return <p className="text-sm text-zinc-400 dark:text-zinc-600">These two versions are identical.</p>;
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">These two versions are identical.</p>;
   }
   // The diff compares lines without their terminators, so a pair that differs
   // only in those has nothing to mark — and a screen of unchanged lines would
   // read as "identical", which is not what happened.
   if (diff.status === "loaded" && differsOnlyInLineEndings(diff.beforeText, diff.afterText)) {
     return (
-      <p className="text-sm text-zinc-400 dark:text-zinc-600">
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
         These two versions differ only in their line endings.
       </p>
     );

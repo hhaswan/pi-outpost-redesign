@@ -1,8 +1,9 @@
+import { createHash, X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { chromium, expect, test, type Browser } from "@playwright/test";
 import { makeWorkspace, startServer, type HarnessServer } from "../server/test/harness.mjs";
 import { leaveStartScreen } from "./startScreen";
 
@@ -11,17 +12,39 @@ const certFile = path.join(repo, "server", "test", "fixtures", "tls", "test-cert
 const keyFile = path.join(repo, "server", "test", "fixtures", "tls", "test-key.pem");
 const token = "https-browser-test-token";
 let server: HarnessServer;
+let browser: Browser;
+
+/**
+ * The test certificate's SPKI hash, for `--ignore-certificate-errors-spki-list`.
+ *
+ * Trusting the certificate at the verifier is deliberate, where `ignoreHTTPSErrors`
+ * is not enough: that option lets each handshake fail first and then restarts the
+ * request with the error allowed, and a page whose first paint opens a dozen
+ * connections at once (the module preloads) restarts the same request more than
+ * thirty times through the relay below before Chromium gives up with
+ * ERR_TOO_MANY_RETRIES — a stylesheet that never arrives, and a test that fails for
+ * a reason no user would meet. A browser that trusts the certificate never fails
+ * the handshake, so it loads the page the way a user who accepted it once does.
+ */
+async function spkiFingerprint(): Promise<string> {
+  const { publicKey } = new X509Certificate(await readFile(certFile));
+  return createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64");
+}
 
 test.beforeAll(async () => {
+  browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${await spkiFingerprint()}`] });
   const root = await makeWorkspace({ "https-proof.txt": "served by the HTTPS workspace" });
   server = await startServer(root, {
     server: { host: "0.0.0.0", token, tls: { certFile, keyFile } },
     updateCheck: false, changelogNotice: false,
   }, { ca: await readFile(certFile), env: { ANTHROPIC_API_KEY: "sk-ant-not-a-real-key" } });
 });
-test.afterAll(async () => { await server?.stop(); });
+test.afterAll(async () => {
+  await browser?.close();
+  await server?.stop();
+});
 
-test("HttpsBrowserAndReconnect", async ({ browser }) => {
+test("HttpsBrowserAndReconnect", async () => {
   // TCP forwarding preserves the real TLS/WSS endpoints while letting us cut the wire.
   // Chromium's offline emulation does not reliably close existing WebSockets.
   const wires = new Set<net.Socket>();
@@ -39,9 +62,10 @@ test("HttpsBrowserAndReconnect", async ({ browser }) => {
   await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
   const address = relay.address() as net.AddressInfo;
   const base = `https://127.0.0.1:${address.port}`;
-  // Isolated self-signed test identity only; production never changes browser trust.
-  // The Node wire suite separately verifies CA trust, hostname refusal and the TLS floor.
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  // Isolated self-signed test identity only, trusted by the browser launched above;
+  // production never changes browser trust. The Node wire suite separately verifies
+  // CA trust, hostname refusal and the TLS floor.
+  const context = await browser.newContext();
   const page = await context.newPage();
   const sockets: string[] = [];
   const errors: string[] = [];

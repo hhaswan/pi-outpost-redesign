@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { expandPresentationTools } from "./processGroups";
 import { leaveStartScreen } from "./startScreen";
 
 /** What the browser paints each coloured shape with, beside the colour the figure carries. */
@@ -28,6 +29,7 @@ async function openIn(page: Page, theme: "light" | "dark") {
   await page.addInitScript((chosen) => localStorage.setItem("pi-outpost:theme", chosen), theme);
   await page.goto(process.env.PI_E2E_DIAGRAMS_URL!);
   await leaveStartScreen(page);
+  await expandPresentationTools(page.getByRole("main"));
 }
 
 const GRAPH = 'svg[aria-label^="Graph of"]';

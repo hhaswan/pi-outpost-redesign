@@ -6,6 +6,13 @@ import { openMore } from "./components/headerTesting";
 import { COMPACT_TEXT, EDIT_TEXT, FORK_TEXT, NAVIGATE_TEXT, SWITCH_BUSY_TEXT, SWITCH_TEXT } from "./components/ConfirmDialog";
 import { UploadError } from "./uploads";
 import { typeInEditor } from "./components/codeEditorTesting";
+import { preloadPanels } from "./components/lazyPanels";
+
+// The file viewer, terminal, analysis and managers are fetched as their own chunks
+// in the app, which prefetches them while idle after `hello`. Loaded here too, they
+// render in the same pass as the interaction that opens them, as they do for a
+// reader whose browser already has the chunk.
+await preloadPanels();
 
 // Mock useAgent to return a controlled state without WebSocket dependency
 const mockUseAgent = vi.fn();
@@ -34,6 +41,7 @@ function agentState(overrides: Record<string, unknown> = {}) {
     workspaces: [],
     workspaceLocked: false,
     switching: false,
+    switchTarget: null,
     authRequired: false,
     branding: { title: "Test App" },
     sessionId: "sess_1",
@@ -78,6 +86,7 @@ function agentState(overrides: Record<string, unknown> = {}) {
     versions: null,
     gitAvailable: false,
     gitStatus: null,
+    gitNotice: null,
     gitDiff: null,
     gitLog: null,
     gitShow: null,
@@ -126,6 +135,7 @@ function agentApi(state: ReturnType<typeof agentState>) {
     respondToDialog: vi.fn(),
     dismissNotification: vi.fn(),
     listDirectory: vi.fn(),
+    setFilesPanelOpen: vi.fn(),
     readFile: vi.fn(),
     writeFile: vi.fn(),
     uploadFile: vi.fn(async (name: string) => `uploads/${name}`),
@@ -888,7 +898,7 @@ describe("App — session analysis", () => {
   }
 
   function anchor(index: number) {
-    return document.querySelector(`[data-item-index="${index}"]`);
+    return document.querySelector<HTMLElement>(`[data-item-index="${index}"]`);
   }
 
   function openAnalysis() {
@@ -1777,8 +1787,8 @@ describe("App — model bar and tree", () => {
 
   it("changes the model from the bar", () => {
     const api = mount({ models: [{ provider: "anthropic", id: "opus", name: "Opus", reasoning: true }] });
-    fireEvent.click(screen.getByRole("button", { name: "Model", exact: true }));
-    fireEvent.click(screen.getByRole("option", { name: "anthropic/opus", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    fireEvent.click(screen.getByRole("option", { name: "anthropic/opus" }));
     expect(api.setModel).toHaveBeenCalledWith("anthropic", "opus");
   });
 
@@ -2942,5 +2952,63 @@ describe("APromptWaitsForTheExtensions", () => {
 
     expect(screen.queryByTestId("prompt-waiting-for-extensions")).toBeNull();
     expect(screen.getByText("sending…")).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A switch in flight: the conversation being left is off screen, and the
+// destination is named where the old title used to sit.
+// ---------------------------------------------------------------------------
+describe("switching sessions in the conversation area", () => {
+  const items: ChatItem[] = [{ kind: "user", text: "the conversation being left" }];
+
+  it("hides the old transcript and names the destination while switching", () => {
+    mockUseAgent.mockReturnValue(agentApi(agentState({
+      items,
+      sessionName: "Old session",
+      switching: true,
+      switchTarget: { path: "/s/b.jsonl", name: "Deploy plan" },
+    })));
+    render(<App />);
+
+    const pane = screen.getByTestId("switching-pane");
+    expect(pane.textContent).toContain("Opening: Deploy plan");
+    expect(pane.textContent).toContain("Reading the conversation");
+    // Not merely dimmed: the conversation being left is taken out of the layout,
+    // so it cannot be scrolled, read or copied from while another one loads.
+    const left = screen.getByText("the conversation being left").closest("[hidden]");
+    expect(left).not.toBeNull();
+    expect(left!.className).toContain("hidden");
+    const main = document.querySelector("main")!;
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByTestId("session-title").textContent).toContain("Deploy plan");
+    expect(screen.getByTestId("session-loading-badge")).toBeTruthy();
+  });
+
+  it("shows the conversation again once the switch lands", () => {
+    mockUseAgent.mockReturnValue(agentApi(agentState({ items, sessionName: "Deploy plan", switching: false, switchTarget: null })));
+    render(<App />);
+
+    expect(screen.queryByTestId("switching-pane")).toBeNull();
+    expect(screen.getByText("the conversation being left")).toBeTruthy();
+    expect(document.querySelector("main")!.hasAttribute("aria-busy")).toBe(false);
+    expect(screen.queryByTestId("session-loading-badge")).toBeNull();
+  });
+
+  it("names the destination even when the list knew no title for it", () => {
+    mockUseAgent.mockReturnValue(agentApi(agentState({ items, switching: true, switchTarget: { path: "/s/b.jsonl", name: null } })));
+    render(<App />);
+
+    expect(screen.getByTestId("switching-pane").textContent).toContain("Opening: the conversation");
+  });
+
+  it("tells the client which directories are shown when the files panel is toggled", () => {
+    const api = agentApi(agentState());
+    mockUseAgent.mockReturnValue(api);
+    render(<App />);
+    expect(api.setFilesPanelOpen).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(screen.getByTitle("Show files"));
+    expect(api.setFilesPanelOpen).toHaveBeenLastCalledWith(true);
   });
 });

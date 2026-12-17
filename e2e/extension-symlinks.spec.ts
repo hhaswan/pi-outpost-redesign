@@ -51,7 +51,7 @@ test("the resource manager preserves an extension alias, removes it, and rejects
     const saved = JSON.parse(await readFile(server.configFile, "utf8"));
     expect(saved.userExtensionPaths).toEqual([alias]);
     await page.getByRole("button", { name: "Close agent resources" }).click();
-    const composer = page.getByRole("textbox", { name: /message pi/i });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill("/symlink-proof");
     await expect(page.getByText("Loaded through the stable alias", { exact: true })).toBeVisible();
     await composer.fill("");

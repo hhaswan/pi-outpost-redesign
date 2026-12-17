@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { SettingsMenu } from "./SettingsMenu";
+import { preloadPanels } from "./lazyPanels";
+
+// Credits and the resource manager are fetched as their own chunks in the app.
+await preloadPanels();
 
 type Props = React.ComponentProps<typeof SettingsMenu>;
 type Sandbox = NonNullable<Props["sandbox"]>;

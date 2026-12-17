@@ -83,7 +83,7 @@ export function PhoneNav({ active, onSelect, plan, terminal }: PhoneNavProps) {
                 aria-current={current ? "page" : undefined}
                 title={disabled ? "No Work Plan in this session" : undefined}
                 onClick={() => onSelect(current && surface !== "chat" ? "chat" : surface)}
-                className={`group my-1 flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40 ${
+                className={`group my-1 flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40 ${
                   current
                     ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50"
                     : "text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"

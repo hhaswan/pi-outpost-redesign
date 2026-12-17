@@ -422,7 +422,7 @@ export function TimelineView({
                 title={`${row.label ?? "Untitled section"}: ${row.tasks.length} ${row.tasks.length === 1 ? "task" : "tasks"}`}
               >
                 <span className="truncate">{row.label ?? ""}</span>
-                <span className="ml-1 shrink-0 font-normal text-zinc-400 dark:text-zinc-500">({row.tasks.length})</span>
+                <span className="ml-1 shrink-0 font-normal text-zinc-600 dark:text-zinc-500">({row.tasks.length})</span>
               </div>
             ) : row.type === "separator" ? (
               <div

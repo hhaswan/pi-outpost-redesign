@@ -351,7 +351,7 @@ export function DrawioBlock({
         <button type="button" className={DIAGRAM_ACTION} onClick={() => endTouchUp()} title="Leave touch-up (Escape); unsaved touch-ups are asked about first">
           done
         </button>
-        <span className="text-xs text-zinc-400" data-testid="drawio-touchup-status">
+        <span className="text-xs text-zinc-600" data-testid="drawio-touchup-status">
           {state.dirty ? "● unsaved" : "touching up — drag boxes and wire ends, double-click a label"}
         </span>
       </>

@@ -165,7 +165,9 @@ function handle(command) {
   recordCommand(command);
 
   const scripted = config.commands_ ?? {};
-  const configured = scripted[type];
+  const configured = type === "switch_session"
+    ? config.switchSessions?.[command.sessionPath] ?? scripted[type]
+    : scripted[type];
   const count = commandCounts.get(type) ?? 0;
   commandCounts.set(type, count + 1);
   const script = Array.isArray(configured) ? configured[Math.min(count, configured.length - 1)] : configured;

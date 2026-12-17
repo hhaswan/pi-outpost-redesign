@@ -132,6 +132,7 @@ export function PiPackages({ packages, update, locked, onCheck, onUpdate, edits 
             <li key={`${key}:${entry.source}`} data-testid="pi-package" className="rounded bg-zinc-50 px-2 py-1 dark:bg-zinc-800">
               <div className="flex items-center justify-between gap-2">
                 <span
+                  // text-zinc-400 here marks a removed/disabled package (struck through), not informative text.
                   className={`min-w-0 flex-1 truncate font-medium ${entry.removed ? "text-zinc-400 line-through dark:text-zinc-500" : "text-zinc-700 dark:text-zinc-200"}`}
                   title={entry.source}
                 >

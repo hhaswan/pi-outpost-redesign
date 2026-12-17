@@ -57,3 +57,12 @@ announcement happen. Questions of the replaced session, cancelled with it, SHALL
 - **GIVEN** an extension asking a question in every `session_start`, and the first session's question answered
 - **WHEN** the client starts a new session
 - **THEN** the new session's question arrives after `session_replaced`, the answered one is not sent again, and once it is answered the client is told the extensions have started
+
+### Requirement: AResumedTranscriptIsAvailableDuringExtensionStartup
+
+When the embedded runtime switches to a saved conversation, the server SHALL publish the restored transcript as soon as the replacement session is ready to display. Extension startup SHALL proceed independently and report completion through `extensions_bound`. The previous runtime SHALL complete its shutdown before the replacement runtime starts.
+
+#### Scenario: TenPopulatedSwitchesPublishBeforeExtensionsBind
+- **GIVEN** two saved conversations with populated transcripts and an extension that records startup and shutdown and waits for confirmation when resumed
+- **WHEN** the client switches between the conversations ten times and answers each startup question
+- **THEN** each restored transcript arrives before confirmation and completion, each outgoing session shuts down before the incoming startup, and switch ten takes no more than 1.5 times as long as switch one in the controlled fixture

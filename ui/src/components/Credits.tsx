@@ -26,7 +26,7 @@ export function Credits() {
     <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">License texts and attributions for pi-outpost and the components acknowledged here.</p>
     {notices.map(entry => <section key={entry.name} className="mt-5 border-t border-zinc-200 pt-3 dark:border-zinc-700">
       <h4 className="text-sm font-semibold">{entry.name} <span className="font-normal text-zinc-500 dark:text-zinc-400">· {entry.license}</span></h4>
-      <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{entry.text}</pre>
+      <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{entry.text}</pre>
     </section>)}
   </div>;
 

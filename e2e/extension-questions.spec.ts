@@ -38,11 +38,12 @@ let client: ReturnType<typeof connect>;
 test.beforeEach(async ({ page }) => {
   root = await makeWorkspace({ "questions.mjs": extension });
   server = await startServer(root, { noExtensions: false, extensionPaths: [path.join(root, "questions.mjs")] }, { env: { ANTHROPIC_API_KEY: "e2e-not-a-real-key" } });
-  client = connect(server.wsUrl());
-  await client.waitFor("hello", 30_000);
   await page.goto(server.base);
   await leaveStartScreen(page);
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
+  // Attach the command-driving peer after the browser enters its conversation.
+  client = connect(server.wsUrl());
+  await client.waitFor("hello", 30_000);
 });
 
 async function assertChoiceColumns(page: Page, heading: string, columns: 1 | 2) {
@@ -104,7 +105,7 @@ test("an unanswered question survives losing the last browser connection and an 
   // A second test connection would hide the last-client cancellation bug.
   client.close();
   await client.waitForClose();
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("/question-select");
   await composer.press("Escape");
   await composer.press("Enter");
@@ -144,13 +145,15 @@ test("a long mobile question scrolls independently and survives resizing and con
 
 // openlore: scenario=ShortChoicesFollowAvailablePanelWidth spec=responsive-question-choices
 test("brief choices use two columns only when the panel has room, including after resize", async ({ page }) => {
-  await page.setViewportSize({ width: 960, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   client.send({ type: "prompt", text: "/question-select" });
   const choices = await assertChoiceColumns(page, "Choose using the evidence", 2);
   const order = Array.from({ length: 30 }, (_, i) => `Option ${i + 1}`);
   await expect(choices.getByRole("button")).toHaveText(order);
   // The viewport stays wide: the open files panel reduces the question's available width.
   await page.getByRole("banner").getByRole("button", { name: /files/ }).click();
+  const splitter = page.getByRole("separator", { name: "Resize Files sidebar" });
+  for (let step = 0; step < 7; step += 1) await splitter.press("ArrowRight");
   await assertChoiceColumns(page, "Choose using the evidence", 1);
   await expect(choices.getByRole("button")).toHaveText(order);
   await page.getByRole("banner").getByRole("button", { name: /files/ }).click();
@@ -176,7 +179,7 @@ test("long descriptions stay in one column for buttons and checkboxes on a wide 
 // openlore: scenario=SuccessiveQuestionsPreserveDraftAndIsolateAnswers spec=extension-question-context
 // openlore: scenario=RespondToExtensionDialog spec=components
 test("successive questions reset answers, preserve the composer draft, and allow explicit refusal", async ({ page }) => {
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("Keep my unsent draft");
   client.send({ type: "prompt", text: "/question-flow" });
   await expect(page.getByRole("region", { name: "First answer" })).toBeVisible();

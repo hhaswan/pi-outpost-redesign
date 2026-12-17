@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import type { ContentSearchHit, DirEntry } from "@pi-outpost/shared";
+import { READ_ONLY_ROW_TEXT } from "./FileTree";
 import { Sidebar } from "./Sidebar";
 import type { ContentSearch, DirState, OpenFile } from "../useAgent";
 import {
@@ -70,7 +71,8 @@ describe("Sidebar", () => {
 
   it("forwards the writable zone, so the tree can dim what is read-only", () => {
     setup({ writableRoot: null });
-    expect(screen.getByText("readme.md").className).toMatch(/(^|\s)text-zinc-400\b/);
+    const tokens = screen.getByText("readme.md").className.split(/\s+/);
+    for (const token of READ_ONLY_ROW_TEXT.split(" ")) expect(tokens).toContain(token);
   });
 
   it("Resize with pointer input: follows the horizontal pointer and commits only when the drag ends", () => {

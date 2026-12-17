@@ -19,7 +19,7 @@ test("an extension toast leaves the Work Plan alone again", async ({ page }) => 
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
 
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill("Format the workspace");
   await composer.press("Enter");

@@ -29,12 +29,12 @@ function Entry({ entry, onTarget }: { entry: OutcomeEntry; onTarget(target: Outc
   const content = <>
     <div className="flex items-start justify-between gap-3">
       <span className="min-w-0 break-words text-sm font-medium text-zinc-900 dark:text-zinc-100">{entry.title}</span>
-      <span className={`shrink-0 text-[11px] font-semibold uppercase tracking-wide ${status.className}`}>{status.label}</span>
+      <span className={`shrink-0 text-xs font-semibold uppercase tracking-wide ${status.className}`}>{status.label}</span>
     </div>
-    {entry.group && <div className="mt-0.5 text-[11px] text-zinc-500">{entry.group}</div>}
+    {entry.group && <div className="mt-0.5 text-xs text-zinc-500">{entry.group}</div>}
     {entry.detail && <p className="mt-1 whitespace-pre-wrap text-xs text-zinc-600 dark:text-zinc-300">{entry.detail}</p>}
     {entry.reference && <div className="mt-1 truncate text-xs text-zinc-500">{entry.reference}</div>}
-    <div className="mt-1 text-[10px] uppercase tracking-wide text-zinc-400">{entry.source}</div>
+    <div className="mt-1 text-xs uppercase tracking-wide text-zinc-600">{entry.source}</div>
   </>;
   const box = "block w-full rounded-md border border-zinc-200 p-2 text-left hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900";
   if (entry.target?.kind === "external-url") return <a href={entry.target.url} target="_blank" rel="noreferrer" className={box}>{content}</a>;
@@ -50,7 +50,7 @@ export function OutcomePanel({ state, onClose, onRefresh, onTarget }: {
 }) {
   return <aside aria-label="Workspace Outcome" className="absolute inset-y-0 right-0 z-10 flex w-full flex-col border-l border-zinc-200 bg-white/95 shadow-lg backdrop-blur md:w-[26rem] dark:border-zinc-800 dark:bg-zinc-950/95">
     <header className="flex items-start justify-between gap-2 border-b border-zinc-200 px-3 py-3 dark:border-zinc-800">
-      <div><div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Workspace review</div><h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Outcome</h2></div>
+      <div><div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Workspace review</div><h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Outcome</h2></div>
       <div className="flex gap-1">
         <button type="button" onClick={onRefresh} className="rounded-full px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:opacity-80 transition-opacity">Refresh</button>
         <button type="button" onClick={onClose} className="rounded-full px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:opacity-80 transition-opacity" aria-label="Close Outcome">×</button>
@@ -61,7 +61,7 @@ export function OutcomePanel({ state, onClose, onRefresh, onTarget }: {
         {state.outcome.sections.map((section) => <section key={section.id} aria-labelledby={`outcome-${section.id}`} className="rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
           <div className="flex items-center justify-between gap-2">
             <h3 id={`outcome-${section.id}`} className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{section.title}</h3>
-            {section.availability === "partial" || section.availability === "unavailable" ? <span className="text-[11px] font-semibold uppercase text-red-600 dark:text-red-400">{section.availability}</span> : null}
+            {section.availability === "partial" || section.availability === "unavailable" ? <span className="text-xs font-semibold uppercase text-red-600 dark:text-red-400">{section.availability}</span> : null}
           </div>
           {section.summary && <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300">{section.summary}</p>}
           {section.entries.length > 0 && <div className="mt-3 space-y-2">{section.entries.map((entry) => <Entry key={entry.id} entry={entry} onTarget={onTarget} />)}</div>}

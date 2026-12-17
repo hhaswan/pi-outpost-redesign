@@ -5,7 +5,7 @@ import { workspaceKey } from "../util/workspaceKey";
 
 type ActivityState = Pick<AgentState,
   "connected" | "reconnectingSince" | "authRequired" | "switching" | "agentStarting" | "workspace" | "workspaces" |
-  "sessionId" | "sessionName" | "isStreaming" | "pendingPrompt" | "dialogQueue" | "errors"
+  "sessionId" | "sessionName" | "isStreaming" | "pendingPrompt" | "dialogQueue" | "errors" | "gitNotice" | "switchTarget"
 >;
 
 const labels: Record<WorkspaceActivity, string> = {
@@ -27,7 +27,9 @@ function activityLabel(state: ActivityState, now: number): string {
     if (state.reconnectingSince !== undefined && now - state.reconnectingSince < RECONNECTING_GRACE_MS) return "Reconnecting… · activity unknown";
     return "Disconnected · activity unknown";
   }
-  if (state.switching) return "Switching project";
+  // A switch that names a conversation is not a project switch, and saying so was
+  // misleading exactly where the reader is waiting to be told what is happening.
+  if (state.switching) return state.switchTarget ? "Opening a conversation" : "Switching project";
   if (state.agentStarting || state.workspace?.activity === "starting") return labels.starting;
   if (state.dialogQueue.length || state.workspace?.activity === "waiting") return labels.waiting;
   if (state.isStreaming || state.pendingPrompt || state.workspace?.activity === "working") return labels.working;
@@ -98,6 +100,19 @@ export function ActivityStrip({ state, onSwitchWorkspace, compact = false }: {
         )}
         {lastError && !state.switching && (
           <p title={lastError} className="min-w-0 truncate text-amber-700 dark:text-amber-400">Last error: {lastError}</p>
+        )}
+        {/* Repeating git failures are one line here rather than a bubble each in the
+            conversation: a workspace with no repository answers every refresh the
+            same way, and the transcript is not where that belongs. */}
+        {state.gitNotice && !state.switching && (
+          <p
+            data-testid="git-notice"
+            title={state.gitNotice.message}
+            className="min-w-0 truncate text-amber-700 dark:text-amber-400"
+          >
+            git: {state.gitNotice.message}
+            {state.gitNotice.count > 1 ? ` (×${state.gitNotice.count})` : ""}
+          </p>
         )}
       </div>
     </section>

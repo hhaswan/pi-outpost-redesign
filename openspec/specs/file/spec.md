@@ -11,6 +11,28 @@ Provides file browsing and search capabilities within a constrained directory st
 
 > `server/src/sandbox.ts`
 
+### Requirement: Workspace-scoped external file links
+
+The server SHALL allow an authenticated browser to read a known regular file by absolute path under a directory explicitly granted to its workspace. The browser SHALL use its existing preview and single-file download flows without changing workspace or copying the file. A grant SHALL NOT extend agent permissions, file editing, directory enumeration, archive downloads or inline raw-file serving.
+
+#### Scenario: Absolute and relative chat links retain their meaning
+- **GIVEN** an assistant message with an absolute Markdown link and a relative `home/...` link
+- **WHEN** the user selects either link
+- **THEN** the viewer requests the absolute path with its leading slash intact or the relative path within the current workspace, respectively
+
+#### Scenario: Preview and download from multiple configured directories
+- **GIVEN** two external directories granted to the same workspace and an authenticated browser
+- **WHEN** a user opens a text file from either directory
+- **THEN** the viewer displays that file without an Edit action and offers its original bytes for download
+- **AND** a binary file without a text preview can still be downloaded unchanged
+
+#### Scenario: External grants remain narrow
+- **GIVEN** a directory granted to one workspace
+- **WHEN** a client requests access beyond that grant
+- **THEN** a grant cannot be used from an unauthenticated connection or a workspace without that grant
+- **AND** a third directory and symlinks escaping the granted directory remain inaccessible
+- **AND** a grant alone never permits a write, directory listing, directory download or multi-file archive
+
 ### Requirement: ResolvePath
 
 > Implementation: `realResolve` in `server/src/sandbox.ts` · confidence: reviewed
@@ -122,12 +144,21 @@ and a path inside the root on paper reaches a file outside it.
 
 The system SHALL resolve the root directory shown in the file browser from the application
 configuration (the sandbox root when a sandbox is configured, otherwise the agent cwd).
+Each session snapshot SHALL include the absolute file-browser root and the server's native
+path separator. Paths already carried by file-browser messages remain relative with forward
+slashes.
 
 #### Scenario: ValidConfiguration
 <!-- openlore-test: tags=smoke (auto) -->
 - **GIVEN** Valid AppConfig
 - **WHEN** resolveBrowserRoot is called
 - **THEN** The browser root path is resolved successfully
+
+#### Scenario: FileBrowserRootFollowsTheActiveSnapshot
+- **GIVEN** a workspace whose browsing sandbox differs from its project directory
+- **WHEN** a client connects and then replaces the active session
+- **THEN** both snapshots advertise the sandbox root and the server's native path separator
+- **AND WHEN** the client switches workspace, the next snapshot advertises the new workspace's browsing root
 
 ### Requirement: ResolveWritableRoot
 
@@ -302,6 +333,12 @@ capability.
 #### Scenario: DownloadOriginalFromReadWarning
 - **WHEN** a file cannot be read for text preview and the viewer displays the read warning
 - **THEN** the warning keeps the reason visible, and the viewer offers Download original file only in its toolbar
+
+#### Scenario: CopyTheOpenFilesPath
+- **GIVEN** a file displayed in the viewer and a session snapshot carrying the absolute browser root
+- **WHEN** the user chooses Copy path, then Copy relative path, from the viewer toolbar
+- **THEN** the clipboard holds the file's absolute path on the server, then its workspace-relative path
+- **AND** Copy path is not offered at all when the snapshot carries no absolute root
 
 #### Scenario: WordDownloadOfferedForText
 - **WHEN** a text file is displayed in the viewer
@@ -582,8 +619,8 @@ register a watch.
 Every path SHALL be resolved through the file browser's symlink-safe confinement before a watch
 is opened, so no watch is ever held on a path outside the browser root.
 
-Notifications SHALL be coalesced per directory into a window opened by the first change and not
-extended by later ones, so that a directory under sustained modification is still reported while
+Notifications SHALL be coalesced per directory into a 500 ms window opened by the first change and
+not extended by later ones, so that a directory under sustained modification is still reported while
 it is being modified, and a burst of changes produces at most one notification per window.
 
 The number of simultaneously watched directories SHALL be capped. When the cap is reached, the
@@ -598,7 +635,7 @@ kind SHALL be sent; every other file-browser behaviour SHALL be unchanged.
 #### Scenario: ExternalChangeIsAnnounced
 - **GIVEN** a directory that has been listed
 - **WHEN** an entry inside it is created, removed or renamed by something other than this server
-- **THEN** connected clients are notified that this directory changed
+- **THEN** connected clients for that workspace who have not opted in or have subscribed to the directory are notified that it changed
 
 #### Scenario: UnlistedDirectoryIsNotWatched
 - **GIVEN** a directory inside the browser root that has never been listed
@@ -632,6 +669,63 @@ kind SHALL be sent; every other file-browser behaviour SHALL be unchanged.
 - **GIVEN** a configuration with file watching disabled
 - **WHEN** a directory is listed and an entry inside it then changes on disk
 - **THEN** the listing is returned as usual and no change notification is sent
+
+### Requirement: DirectoryChangeSubscriptionsAreScopedToTheSocket
+
+Sockets SHALL receive all watched directory notifications for their workspace until a valid
+`subscribe_directories` request opts in to filtering. A filtered socket SHALL only receive exact
+matches for its subscribed paths. `subscribe_directories` adds paths, and `unsubscribe_directories`
+removes paths. Subscriptions SHALL be cleared when the socket switches workspace or the workspace
+replaces its watcher. Filtering SHALL remain enabled. Subscribing SHALL NOT open a watch.
+
+#### Scenario: DirectorySubscriptionsFilterEachSocket
+- **GIVEN** two sockets bound to one workspace, one subscribed to an exact path and the other using legacy delivery
+- **WHEN** the subscribed directory and another watched directory change on disk
+- **THEN** the first socket receives only the subscribed path and the legacy socket receives both
+
+#### Scenario: EmptyOrRemovedDirectorySubscriptionsStaySilent
+- **GIVEN** a socket opts in with an empty subscription set or removes its last subscribed directory
+- **WHEN** a watched directory changes on disk
+- **THEN** the socket receives no directory change notifications
+
+#### Scenario: DirectorySubscriptionsAreClearedOnWorkspaceSwitch
+- **GIVEN** an opted-in socket has subscribed to a path in the current workspace
+- **WHEN** it switches to a workspace with a watched directory at the same relative path and that directory changes
+- **THEN** the socket stays silent until it subscribes to the path in the new workspace
+
+#### Scenario: DirectorySubscriptionDoesNotOpenWatch
+- **GIVEN** a socket subscribes to a directory that has never been listed or shown
+- **WHEN** an entry in the directory changes on disk
+- **THEN** no notification is sent for it
+
+### Requirement: FollowOpenFilesWithTheFilesPanelClosed
+
+A client using filtered directory notifications SHALL keep subscriptions for
+open previews, diffs and inline file readers even if the Files panel closes. It
+SHALL release a directory after its last consumer closes unless the tree is showing it.
+
+#### Scenario: OpenFileConsumersRetainTheirDirectorySubscription
+- **GIVEN** the Files panel is closed and one or more readers still display a file
+- **WHEN** its watched directory changes
+- **THEN** the readers can refresh without re-listing the closed file tree
+- **AND** the client unsubscribes when the last reader releases that directory
+
+### Requirement: AClosedFilesPanelDoesNotRelistTheTree
+
+While the Files panel is closed the client SHALL NOT request a directory listing in answer to a
+`directory_changed` notification. It SHALL record which directories changed and SHALL request
+them once, when the panel is opened again, so that what the tree shows on reopening is current.
+A directory that is expanded but scrolled out of view SHALL be treated as shown.
+
+#### Scenario: NoRelistWhileThePanelIsClosed
+- **GIVEN** a browser whose Files panel has been opened and closed again on a busy project root
+- **WHEN** watched directories keep changing for a minute
+- **THEN** the client sends no `list_directory` request and its transcript does not change
+
+#### Scenario: ReopeningThePanelListsWhatChanged
+- **GIVEN** directories that changed while the panel was closed
+- **WHEN** the reader opens the Files panel
+- **THEN** each of those directories is listed once and the tree shows their current entries
 
 ### Requirement: StructuredExchangeDocumentsArePreviewedAsWhatTheyDescribe
 

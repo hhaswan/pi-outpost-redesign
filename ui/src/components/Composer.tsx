@@ -486,10 +486,11 @@ export function Composer({
                   ? "message pi… (/ commands, @ files)"
                   : "message pi… (/ for commands, @ for files, Enter to send, Shift+Enter for newline)"
           }
+          aria-label="Message"
           disabled={!connected}
           enterKeyHint={enterInsertsNewline ? "enter" : "send"}
           rows={1}
-          className="max-h-[min(40vh,20rem)] flex-1 resize-none overflow-y-hidden bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-zinc-400 disabled:opacity-50 dark:placeholder:text-zinc-600"
+          className="max-h-[min(40vh,20rem)] flex-1 resize-none overflow-y-hidden bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-zinc-500 disabled:opacity-50 dark:placeholder:text-zinc-600"
         />
         {isStreaming && (
           <button

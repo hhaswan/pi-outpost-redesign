@@ -725,6 +725,51 @@ they do not fit the bar, and SHALL return inline once the bar has room for them 
 - **WHEN** the bar grows well past the width at which the statuses folded
 - **THEN** they return inline, and a list left open does not reappear at the next fold
 
+### Requirement: PanelsFetchedWhenNeededFailLocally
+
+The panels that carry their own large dependencies — the file viewer, the terminal, session
+analysis, the security pane, the resource managers and the CLI sessions list — SHALL each be
+fetched as its own chunk when it is first shown, and prefetched while the browser is idle. A
+chunk that cannot be fetched SHALL NOT unmount the application: the failure SHALL stay inside
+the pane, which SHALL say which panel failed and offer the fetch again. A retry SHALL make a
+new attempt rather than reuse the rejected one. A placeholder shown while a chunk is in flight
+SHALL occupy the pane it stands in, so nothing under it moves when the panel arrives.
+
+#### Scenario: APanelArrivesAsItsOwnChunk
+- **GIVEN** a conversation open in a browser that has never shown the file viewer
+- **WHEN** the reader opens a file
+- **THEN** the viewer's chunk is requested separately from the application's own bundle and the panel renders
+
+#### Scenario: AChunkThatCannotBeFetchedStaysInThePane
+- **GIVEN** the file viewer's chunk cannot be fetched
+- **WHEN** the reader opens a file
+- **THEN** the pane says the file viewer could not be loaded and offers Retry
+- **AND** the conversation is still displayed and the application is not blank
+
+#### Scenario: RetryFetchesTheChunkAgain
+- **GIVEN** a pane showing the failure of a chunk whose fetch can now succeed
+- **WHEN** the reader presses Retry
+- **THEN** the chunk is fetched again and the panel replaces the failure message
+
+### Requirement: SwitchingConversationsShowsNoStaleTranscript
+
+While the application is moving to another conversation it SHALL NOT show the transcript it is
+leaving. In its place it SHALL show the switching pane, which names the conversation being
+opened when its name is known. The transcript SHALL reappear only as the arriving conversation's
+own items. A connection lost during the switch SHALL NOT leave the previous transcript on
+screen as if it were the arriving one.
+
+#### Scenario: ThePreviousTranscriptIsNotShownWhileSwitching
+- **GIVEN** a browser showing a long saved conversation
+- **WHEN** the reader selects another saved conversation
+- **THEN** the switching pane is shown and the previous conversation's items are not
+- **AND** the arriving conversation's items are displayed once the switch completes
+
+#### Scenario: ASwitchInterruptedByTheConnectionRecovers
+- **GIVEN** a switch in flight
+- **WHEN** the connection drops and returns
+- **THEN** the application reconnects and shows one conversation's items, not a blank screen
+
 ## Technical Notes
 
 - **Defining location**: `ui/src/components/`

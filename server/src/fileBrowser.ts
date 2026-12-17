@@ -19,6 +19,7 @@ import type { AppConfig } from "./config.ts";
 
 /** What root resolution actually reads out of a configuration. */
 type RootSettings = Pick<AppConfig, "cwd" | "sandbox">;
+import { readFileSafely } from "./readFileSafely.ts";
 import { isWithin, realResolve } from "./sandbox.ts";
 
 /** Hard cap for file previews — refused outright above this, never silently truncated. */
@@ -228,7 +229,10 @@ export async function readFileForPreview(
   if (stat.size > outer) {
     throw new FileBrowserError("too-large", isPoster ? describePosterOversize(stat.size) : describeUnmeasured(stat.size, structuredExchangeMaxBytes));
   }
-  const buffer = await readMeasuredFile(resolved, relPath);
+  const read = await readFileSafely(resolved, outer);
+  if (read.kind === "too-large") throw new FileBrowserError("too-large", describeUnmeasured(read.size, structuredExchangeMaxBytes));
+  if (read.kind !== "ok") throw new FileBrowserError("not-found", `Cannot read "${relPath}"`);
+  const buffer = read.bytes;
   if (expectedDigest !== undefined) {
     const observed = `sha256:${createHash("sha256").update(buffer).digest("hex")}`;
     if (observed !== expectedDigest) {
@@ -249,10 +253,10 @@ export async function readFileForPreview(
   // the wider ceiling must not be refused for exceeding the preview one.
   const isDocument = declaredStructuredExchangeSchema(content) !== undefined;
   const limit = isDocument ? structuredExchangeMaxBytes : isPoster ? POSTER_FILE_MAX_BYTES : MAX_PREVIEW_BYTES;
-  if (stat.size > limit) {
-    throw new FileBrowserError("too-large", describeOversize(stat.size, limit, isDocument));
+  if (read.size > limit) {
+    throw new FileBrowserError("too-large", describeOversize(read.size, limit, isDocument));
   }
-  return { content, size: stat.size, mtimeMs: stat.mtimeMs };
+  return { content, size: read.size, mtimeMs: stat.mtimeMs };
 }
 
 /**

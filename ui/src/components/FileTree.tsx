@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { DirEntry, GitFileState } from "@pi-outpost/shared";
 import type { DirState, FileOperationState } from "../useAgent";
 import { readUploadFile, UploadContextChangedError } from "../uploads";
+import { copyText } from "../presentations/copyText";
 import {
+  absolutePath,
   deleteConfirmation,
+  flattenRows,
   isDirectoryEntry,
   isInside,
   isReadOnly,
@@ -15,11 +18,13 @@ import {
   visibleRows,
   type ActionEntry,
   type ActionHandlers,
+  type FlatRow,
   type RowActionId,
   ROW_ACTION_SYMBOL,
 } from "./fileTreeModel";
 import { RowMenu } from "./RowMenu";
-import { TOUCH_ROW, TOUCH_TARGET } from "../touch";
+import { DEFAULT_ROW_HEIGHT, useRowWindow } from "./useRowWindow";
+import { MIN_HIT_TARGET, TOUCH_CENTER, TOUCH_ROW, TOUCH_TARGET } from "../touch";
 
 const FILE_DRAG_TYPE = "application/x-pi-outpost-file";
 const FILE_COPY_DRAG_TYPE = "application/x-pi-outpost-read-only-file";
@@ -31,7 +36,19 @@ const SELECTION_DRAG_TYPE = "application/x-pi-outpost-selection";
  */
 const REVEALED_ON_HOVER =
   "group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0";
-const MORE_CLASS = `mr-1 shrink-0 rounded px-1 text-xs leading-none ${TOUCH_TARGET} text-zinc-400 hover:bg-zinc-200 dark:text-zinc-600 dark:hover:bg-zinc-700 ${REVEALED_ON_HOVER}`;
+/**
+ * Informative-but-secondary text in the tree. zinc-400 was 2.5:1 on the light
+ * background and zinc-600 was 2.5:1 on the dark one, both below WCAG AA; this
+ * pair is 4.6:1 on slate-50 and 7.0:1 on slate-900 while still reading as quieter
+ * than a row label.
+ */
+export const MUTED_TREE_TEXT = "text-zinc-500 dark:text-zinc-400";
+/**
+ * A row the sandbox will not let the agent write: same muted pair, which stays
+ * legible, against the plain row label (zinc-700/zinc-300) it is dimmer than.
+ */
+export const READ_ONLY_ROW_TEXT = MUTED_TREE_TEXT;
+const MORE_CLASS = `mr-1 shrink-0 rounded px-1 text-xs leading-none ${TOUCH_TARGET} ${MUTED_TREE_TEXT} hover:bg-zinc-200 dark:hover:bg-zinc-700 ${REVEALED_ON_HOVER}`;
 const SELECTED_ROW = "bg-blue-50 dark:bg-blue-950/40";
 type UndoKind = "move" | "rename" | "delete";
 const UNDONE: Record<UndoKind, string> = { move: "Move undone.", rename: "Rename undone.", delete: "Deletion undone." };
@@ -102,9 +119,19 @@ interface TreeUi {
 
 interface TreeProps {
   tree: Record<string, DirState>;
+  /**
+   * The panel is closed. The tree keeps its state — which folders are open, what is
+   * selected — and renders no rows at all, because a hidden row costs as much to
+   * mount, lay out and keep as a row somebody is looking at.
+   */
+  hidden?: boolean;
   openFilePath?: string;
   /** Writable zone; see SessionSnapshot.writableRoot. Entries outside it render dimmed. */
   writableRoot?: string | null;
+  /** Absolute browser root on the server; see SessionSnapshot.root. Absent = an absolute path cannot be built, so "Copy path" is not offered (only "Copy relative path" is). */
+  absoluteRoot?: string;
+  /** Native path separator on the server; see SessionSnapshot.pathSeparator. */
+  pathSeparator?: "/" | "\\";
   /** Git status per browser-root-relative path; badges render from it. */
   gitFiles?: Record<string, GitFileState>;
   /** Paths currently attached to the composer as references (from the tree or the open preview). */
@@ -288,52 +315,19 @@ function RenameRow({
   );
 }
 
-function DirChildren({ path, depth, ...props }: TreeProps & { path: string; depth: number }) {
-  const state = props.tree[path];
-  const input =
-    props.creation?.openIn === path ? (
-      <CreationRow dir={path} depth={depth} creation={props.creation} />
-    ) : null;
-  if (state === undefined) return input;
-  if (state === "loading") {
-    return (
-      <>
-        {input}
-        <div style={{ paddingLeft: depth * 12 + 4 }} className="py-0.5 text-xs text-zinc-400 dark:text-zinc-600">
-          loading…
-        </div>
-      </>
-    );
-  }
-  if ("error" in state) {
-    return (
-      <>
-        {input}
-        <div style={{ paddingLeft: depth * 12 + 4 }} className="py-0.5 text-xs text-red-600 dark:text-red-400">
-          {state.error}
-        </div>
-      </>
-    );
-  }
-  if (state.length === 0) {
-    return (
-      <>
-        {input}
-        {input === null && (
-          <div style={{ paddingLeft: depth * 12 + 4 }} className="py-0.5 text-xs text-zinc-400 dark:text-zinc-600">
-            empty
-          </div>
-        )}
-      </>
-    );
-  }
+/**
+ * The line a directory shows in place of entries: "loading…", a listing error, or
+ * "empty". One row like any other, so the window counts it like any other.
+ */
+function PlaceholderRow({ row }: { row: FlatRow }) {
+  const label = row.type === "loading" ? "loading…" : row.type === "error" ? row.message : "empty";
   return (
-    <>
-      {input}
-      {state.map((entry) => (
-        <TreeNode key={entry.name} parentPath={path} entry={entry} depth={depth} {...props} />
-      ))}
-    </>
+    <div
+      style={{ paddingLeft: row.depth * 12 + 4 }}
+      className={`py-0.5 text-xs ${row.type === "error" ? "text-red-600 dark:text-red-400" : MUTED_TREE_TEXT}`}
+    >
+      {label}
+    </div>
   );
 }
 
@@ -382,7 +376,7 @@ function ReferenceToggle({ name, path, props }: { name: string; path: string; pr
       aria-label={attached ? `Remove ${name} from the prompt` : `Reference ${name} in the prompt`}
       aria-pressed={attached}
       className={`mr-1 shrink-0 rounded px-1 font-mono text-xs hover:bg-zinc-200 dark:hover:bg-zinc-700 ${TOUCH_TARGET} ${
-        attached ? "font-bold text-blue-600 dark:text-blue-400" : `text-zinc-400 dark:text-zinc-600 ${REVEALED_ON_HOVER}`
+        attached ? "font-bold text-blue-600 dark:text-blue-400" : `${MUTED_TREE_TEXT} ${REVEALED_ON_HOVER}`
       }`}
     >
       @
@@ -390,12 +384,26 @@ function ReferenceToggle({ name, path, props }: { name: string; path: string; pr
   );
 }
 
+/**
+ * One entry's row. Flat: the rows a folder contains follow it in the list the panel
+ * renders a window of, rather than nesting inside it, so opening a 10.000-entry
+ * folder mounts a screenful of rows and not a screenful per ancestor.
+ *
+ * `aria` carries what nesting used to say by itself — the depth, and which of how
+ * many siblings this is — because a window of rows cannot be counted from the DOM.
+ */
 function TreeNode({
   parentPath,
   entry,
   depth,
+  aria,
   ...props
-}: TreeProps & { parentPath: string; entry: DirEntry; depth: number }) {
+}: TreeProps & {
+  parentPath: string;
+  entry: DirEntry;
+  depth: number;
+  aria: { level: number; posinset: number; setsize: number };
+}) {
   const [dropActive, setDropActive] = useState(false);
   const fullPath = parentPath ? `${parentPath}/${entry.name}` : entry.name;
   const open = props.openPaths?.has(fullPath) ?? false;
@@ -416,11 +424,18 @@ function TreeNode({
     onDragEnd: () => ui?.dragEnd(),
   };
 
+  const rowAria = {
+    role: "treeitem" as const,
+    "aria-level": aria.level,
+    "aria-posinset": aria.posinset,
+    "aria-setsize": aria.setsize,
+    "data-row-path": fullPath,
+  };
+
   if (props.rename?.path === fullPath) {
     return (
-      <div>
+      <div {...rowAria} data-row-rename="">
         <RenameRow path={fullPath} name={entry.name} depth={depth} isDirectory={isDirectoryEntry(entry.type)} rename={props.rename} />
-        {isDirectoryEntry(entry.type) && open && <DirChildren path={fullPath} depth={depth + 1} {...props} />}
       </div>
     );
   }
@@ -454,8 +469,10 @@ function TreeNode({
     const pickable = picking !== null && !readOnly && entry.type === "directory" && takes(picking);
     const changes = dirChangeCount(fullPath, props.gitFiles);
     return (
-      <div>
         <div
+          {...rowAria}
+          aria-expanded={open}
+          aria-selected={selected || undefined}
           className={`group flex w-full items-center rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 ${selected ? SELECTED_ROW : ""} ${dropActive && acceptsDrop ? "bg-blue-50 ring-1 ring-blue-400 dark:bg-blue-950/40" : ""}`}
           data-drop-directory={fullPath}
           data-selected={selected || undefined}
@@ -521,10 +538,10 @@ function TreeNode({
             style={{ paddingLeft: depth * 12 }}
             className={`flex min-w-0 flex-1 items-center gap-1 rounded py-0.5 text-left ${TOUCH_ROW}`}
           >
-            <span className="w-3 shrink-0 text-xs text-zinc-400 dark:text-zinc-600">{open ? "▾" : "▸"}</span>
+            <span className={`w-3 shrink-0 text-xs ${MUTED_TREE_TEXT}`}>{open ? "▾" : "▸"}</span>
             <span
               title={entry.name}
-              className={`truncate ${readOnly ? "text-zinc-400 dark:text-zinc-600" : "text-zinc-700 dark:text-zinc-300"}`}
+              className={`truncate ${readOnly ? READ_ONLY_ROW_TEXT : "text-zinc-700 dark:text-zinc-300"}`}
             >
               {entry.name}
             </span>
@@ -550,8 +567,6 @@ function TreeNode({
           <ReferenceToggle name={entry.name} path={fullPath} props={props} />
           {picking === null && more}
         </div>
-        {open && <DirChildren path={fullPath} depth={depth + 1} {...props} />}
-      </div>
     );
   }
 
@@ -559,6 +574,8 @@ function TreeNode({
   const gitState = props.gitFiles?.[fullPath];
   return (
     <div
+      {...rowAria}
+      aria-selected={selected || undefined}
       className={`group flex w-full items-center rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
         selected ? SELECTED_ROW : isOpenFile ? "bg-zinc-100 dark:bg-zinc-800" : ""
       }`}
@@ -579,7 +596,7 @@ function TreeNode({
       >
         <span
           title={entry.name}
-          className={`truncate ${readOnly ? "text-zinc-400 dark:text-zinc-600" : "text-zinc-600 dark:text-zinc-400"}`}
+          className={`truncate ${readOnly ? READ_ONLY_ROW_TEXT : "text-zinc-700 dark:text-zinc-300"}`}
         >
           {entry.name}
         </span>
@@ -828,6 +845,8 @@ export function FileTree(props: TreeProps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [picking, setPicking] = useState<string[] | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+  /** Guards a notice's auto-dismissal against a later, different notice it must not clear. */
+  const noticeTokenRef = useRef(0);
   /** The move whose undo offer was dismissed. */
   const [dismissedUndo, setDismissedUndo] = useState<string | null>(null);
   /** Requests sent to undo a move: their answers offer no undo of their own. */
@@ -886,6 +905,10 @@ export function FileTree(props: TreeProps) {
     createFolder: creation !== undefined && props.onCreateDirectory !== undefined,
     reference: props.onToggleAttachPath !== undefined,
     download: props.onDownload !== undefined,
+    // Copying never mutates anything, so there is no caller callback to gate on — only
+    // whether an absolute path can be built at all.
+    copyPath: props.absoluteRoot !== undefined && props.pathSeparator !== undefined,
+    copyRelativePath: true,
     rename: rename !== undefined,
     move: props.onMoveFile !== undefined,
     moveMany: props.onMoveFiles !== undefined,
@@ -893,6 +916,71 @@ export function FileTree(props: TreeProps) {
     deleteMany: props.onDeleteFiles !== undefined,
   };
   const lifecyclePending = props.fileOperation?.status === "pending";
+
+  // ---------------------------------------------------------------------------
+  // The rows, and the window of them that is rendered
+  // ---------------------------------------------------------------------------
+  /**
+   * Every line the tree would show, flat, and the slice of it that is mounted.
+   * A workspace with 10.000 entries in one directory is an ordinary workspace
+   * (`/tmp` is one); rendering every line of it mounted 22.750 DOM nodes and left
+   * the main thread at 99 %, so the panel renders a screenful and spacers.
+   */
+  const rows = useMemo(
+    () => (props.hidden === true ? [] : flattenRows(props.tree, openPaths, { creationIn: creation?.openIn ?? null })),
+    [props.hidden, props.tree, openPaths, creation?.openIn],
+  );
+  const entryRows = useMemo(() => rows.filter((row) => row.type === "entry"), [rows]);
+  const rowsRef = useRef<FlatRow[]>(rows);
+  rowsRef.current = rows;
+  const listRef = useRef<HTMLDivElement>(null);
+  /** One row's height as this browser actually lays it out: 22 px, or 44 on a touch screen. */
+  const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
+  const rowWindow = useRowWindow(listRef, rows.length, rowHeight, props.hidden !== true);
+  const windowed = rows.slice(rowWindow.start, rowWindow.end);
+  const windowTop = rowWindow.start * rowHeight;
+  const windowBottom = Math.max(0, (rows.length - rowWindow.end) * rowHeight);
+
+  useEffect(() => {
+    // The rename row is an input and taller than a row: it says nothing about the height of one.
+    const first = listRef.current?.querySelector<HTMLElement>("[data-row-path]:not([data-row-rename])");
+    const measured = first?.offsetHeight ?? 0;
+    if (measured > 0 && measured !== rowHeight) setRowHeight(measured);
+  });
+
+  /** A row the keyboard asked for: scrolled to first if the window does not hold it. */
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (pendingFocus === null) return;
+    const index = rows.findIndex((row) => row.type === "entry" && row.path === pendingFocus);
+    if (index === -1) {
+      setPendingFocus(null);
+      return;
+    }
+    if (index < rowWindow.start || index >= rowWindow.end) {
+      rowWindow.scrollToIndex(index);
+      return;
+    }
+    for (const element of listRef.current?.querySelectorAll<HTMLElement>("[data-row-path]") ?? []) {
+      if (element.dataset.rowPath !== pendingFocus) continue;
+      element.querySelector<HTMLElement>("button, input")?.focus();
+      break;
+    }
+    setPendingFocus(null);
+  }, [pendingFocus, rows, rowWindow]);
+
+  // The file that was opened or revealed is brought into the window: outside it the
+  // row is not in the DOM at all, so `scrollIntoView` on the row cannot be the answer.
+  const openFilePath = props.openFilePath;
+  const hidden = props.hidden === true;
+  const scrollToIndex = rowWindow.scrollToIndex;
+  useEffect(() => {
+    if (hidden || openFilePath === undefined) return;
+    const index = rowsRef.current.findIndex((row) => row.type === "entry" && row.path === openFilePath);
+    if (index !== -1) scrollToIndex(index);
+    // Only when the open file changes: a re-listing must not yank the view back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openFilePath, hidden]);
 
   /** The paths a row acts on: the whole selection when it belongs to one, else itself. */
   const targetsOf = (path: string): string[] => (selected.size > 1 && selected.has(path) ? outermost(selected) : [path]);
@@ -917,6 +1005,21 @@ export function FileTree(props: TreeProps) {
     if (paths.length === 1) props.onDeleteFile?.(paths[0]);
     else props.onDeleteFiles?.(paths);
     setSelected(new Set());
+  };
+
+  /**
+   * Puts `paths` on the clipboard, one per line in selection order, and says so —
+   * or says it was refused, never the other way round (see `copyText`).
+   */
+  const copyPaths = (paths: string[], absolute: boolean) => {
+    const lines = absolute && props.absoluteRoot !== undefined && props.pathSeparator !== undefined ? paths.map((path) => absolutePath(props.absoluteRoot!, props.pathSeparator!, path)) : paths;
+    const noun = absolute ? "path" : "relative path";
+    const label = paths.length === 1 ? `Copied ${noun}` : `Copied ${paths.length} ${noun}s`;
+    const token = ++noticeTokenRef.current;
+    void copyText(lines.join("\n")).then((ok) => {
+      setNotice(ok ? { kind: "info", text: label } : { kind: "error", text: "Copy failed — clipboard access was refused." });
+      if (ok) setTimeout(() => setNotice((current) => (noticeTokenRef.current === token ? null : current)), 1500);
+    });
   };
 
   const runMove = (paths: string[], destination: string) => {
@@ -964,6 +1067,12 @@ export function FileTree(props: TreeProps) {
         );
         break;
       }
+      case "copy-path":
+        copyPaths(paths, true);
+        break;
+      case "copy-relative-path":
+        copyPaths(paths, false);
+        break;
       case "rename":
         rename?.start(first);
         break;
@@ -1084,14 +1193,66 @@ export function FileTree(props: TreeProps) {
           event.preventDefault();
           runDelete(paths);
         }
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "c") {
+        // Ctrl/Cmd+Shift+C copies the relative path; adding Alt copies the absolute one.
+        const paths = targetsOf(path);
+        const absolute = event.altKey;
+        if (!absolute || handlers.copyPath) {
+          event.preventDefault();
+          copyPaths(paths, absolute);
+        }
       } else if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && ui.hasMenu(path)) {
         event.preventDefault();
         ui.openMenu(path, ui.menuAnchorFrom(event.currentTarget), event.currentTarget);
+      } else {
+        // Arrow navigation, which a windowed tree cannot leave to the Tab order:
+        // only the rendered rows are focusable, so the tree moves focus itself and
+        // brings the next row into the window when it is outside it.
+        const at = entryRows.findIndex((row) => row.path === path);
+        if (at === -1) return;
+        const row = entryRows[at];
+        const focusRow = (index: number) => {
+          const next = entryRows[index];
+          if (next === undefined) return;
+          event.preventDefault();
+          setPendingFocus(next.path);
+        };
+        const isOpen = openPaths.has(path);
+        if (event.key === "ArrowDown") focusRow(at + 1);
+        else if (event.key === "ArrowUp") focusRow(at - 1);
+        else if (event.key === "Home") focusRow(0);
+        else if (event.key === "End") focusRow(entryRows.length - 1);
+        else if (event.key === "ArrowRight") {
+          if (row.kind === "directory" && !isOpen) {
+            event.preventDefault();
+            setOpen(path, true);
+            if (props.tree[path] === undefined) props.onExpand(path);
+          } else focusRow(at + 1);
+        } else if (event.key === "ArrowLeft") {
+          if (row.kind === "directory" && isOpen) {
+            event.preventDefault();
+            setOpen(path, false);
+          } else if (row.dir !== "") {
+            event.preventDefault();
+            setPendingFocus(row.dir);
+          }
+        }
       }
     },
     pick: (destination) => {
       if (picking) runMove(picking, destination);
     },
+  };
+
+  /** What every rendered row is given: the tree's own props plus the shared state. */
+  const rowProps: TreeProps = {
+    ...props,
+    imports,
+    openPaths,
+    setOpen,
+    ui,
+    ...(creation ? { creation } : {}),
+    ...(rename ? { rename } : {}),
   };
 
   const menuGroups = menu ? rowActions(menu.paths.map(actionEntry), handlers) : [];
@@ -1224,7 +1385,7 @@ export function FileTree(props: TreeProps) {
         <div
           data-drop-directory=""
           title={rootWritable ? "Drop files here to import into the workspace root" : "The workspace root is read-only"}
-          className={`mb-1 rounded border border-dashed px-2 py-1 text-xs ${rootWritable ? "text-zinc-500 dark:text-zinc-400" : "text-zinc-400 dark:text-zinc-600"} ${rootDropActive && rootWritable && !importing ? "bg-blue-50 ring-1 ring-blue-400 dark:bg-blue-950/40" : "border-zinc-200 dark:border-zinc-800"}`}
+          className={`mb-1 rounded border border-dashed px-2 py-1 text-xs ${rootWritable ? MUTED_TREE_TEXT : READ_ONLY_ROW_TEXT} ${rootDropActive && rootWritable && !importing ? "bg-blue-50 ring-1 ring-blue-400 dark:bg-blue-950/40" : "border-zinc-200 dark:border-zinc-800"}`}
           onDragOver={(event) => {
             const types = Array.from(event.dataTransfer.types);
             if (types.includes(FILE_DRAG_TYPE) && rootWritable && props.onMoveFile && (draggedRef.current ?? []).every((path) => path.includes("/"))) {
@@ -1374,7 +1535,7 @@ export function FileTree(props: TreeProps) {
               onClick={() => creation.start("", "file")}
               aria-label="New file in the workspace root"
               title="New file in the workspace root"
-              className={`rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400`}
+              className={`rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} ${MIN_HIT_TARGET} ${TOUCH_CENTER} ${MUTED_TREE_TEXT} hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200`}
             >
               + file
             </button>
@@ -1385,7 +1546,7 @@ export function FileTree(props: TreeProps) {
               onClick={() => creation.start("", "directory")}
               aria-label="New folder in the workspace root"
               title="New folder in the workspace root"
-              className={`rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400`}
+              className={`rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} ${MIN_HIT_TARGET} ${TOUCH_CENTER} ${MUTED_TREE_TEXT} hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200`}
             >
               + folder
             </button>
@@ -1400,24 +1561,39 @@ export function FileTree(props: TreeProps) {
               // row and would drown the tree, this one is a single control for the
               // whole panel — and it is the way out of a tree that has gone stale,
               // which is not a state you can see before you look for the way out.
-              className={`ml-auto rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400`}
+              className={`ml-auto rounded px-1 py-0.5 text-xs ${TOUCH_TARGET} ${MIN_HIT_TARGET} ${TOUCH_CENTER} ${MUTED_TREE_TEXT} hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200`}
             >
               ↻
             </button>
           )}
         </div>
       )}
-      <DirChildren
-        path=""
-        depth={0}
-        {...props}
-        imports={imports}
-        openPaths={openPaths}
-        setOpen={setOpen}
-        ui={ui}
-        {...(creation ? { creation } : {})}
-        {...(rename ? { rename } : {})}
-      />
+      <div
+        ref={listRef}
+        role="tree"
+        aria-label="Files"
+        aria-multiselectable="true"
+        style={{ display: props.hidden ? "none" : undefined }}
+      >
+        {windowTop > 0 && <div aria-hidden="true" style={{ height: windowTop }} />}
+        {windowed.map((row) =>
+          row.type === "entry" && row.entry ? (
+            <TreeNode
+              key={row.path}
+              parentPath={row.dir}
+              entry={row.entry}
+              depth={row.depth}
+              aria={{ level: row.depth + 1, posinset: row.posinset ?? 1, setsize: row.setsize ?? 1 }}
+              {...rowProps}
+            />
+          ) : row.type === "creation" && creation ? (
+            <CreationRow key={`creation:${row.path}`} dir={row.path} depth={row.depth} creation={creation} />
+          ) : (
+            <PlaceholderRow key={`${row.type}:${row.path}`} row={row} />
+          ),
+        )}
+        {windowBottom > 0 && <div aria-hidden="true" style={{ height: windowBottom }} />}
+      </div>
       {menu && menuGroups.length > 0 && (
         <RowMenu
           key={`${menu.path}:${menu.anchor.left}:${menu.anchor.top}`}

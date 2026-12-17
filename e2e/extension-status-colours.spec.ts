@@ -20,7 +20,7 @@ test("extension status ANSI styles survive folding, resizing and a fresh update 
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto(server.base);
     await leaveStartScreen(page);
-    const composer = page.getByRole("textbox", { name: /message pi/i });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toBeEnabled();
     await composer.fill("/status-colours");
     await composer.press("Escape");
@@ -42,6 +42,9 @@ test("extension status ANSI styles survive folding, resizing and a fresh update 
     await assertThemedGauges();
     await page.screenshot({ path: testInfo.outputPath("status-more.png") });
     await page.setViewportSize({ width: 420, height: 800 });
+    // The wide header's More panel is still on screen until React commits the compact
+    // header; opening More before that finds the old panel, which then unmounts.
+    await expect(page.getByTestId("compact-header")).toBeVisible();
     await openMore(page);
     await expect(page.getByRole("list", { name: "Extension statuses" })).toBeVisible();
     await assertThemedGauges();

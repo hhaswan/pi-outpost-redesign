@@ -494,14 +494,16 @@ export class Workspace {
    */
   async rediscoverRepos(): Promise<void> {
     if (this.stopped) return;
+    const root = this.browserRoot;
     try {
-      const repos = await discoverRepos(this.browserRoot);
-      if (this.stopped) return;
+      const repos = await discoverRepos(root);
+      // Publish the set and its explanation together. A status request can
+      // arrive while Git is classifying a directory that just lost its repo.
+      const gitUnavailable = await whyGitCannotServe(root, repos);
+      if (this.stopped || this.browserRoot !== root) return;
       const before = this.repos.map((repo) => repo.toplevel).join("\n");
       this.repos = repos;
-      // The reason describes the set it was asked about, so it is asked again whenever
-      // that set moves — a stale one would explain a state that has passed
-      this.gitUnavailable = await whyGitCannotServe(this.browserRoot, repos);
+      this.gitUnavailable = gitUnavailable;
       if (!this.retired) this.watchGit();
       if (repos.map((repo) => repo.toplevel).join("\n") !== before) this.options.onRepositoriesChanged?.();
     } catch {
