@@ -8,6 +8,7 @@
  * suites rendering these panels in the same pass as the interaction.
  */
 import { createLazyPanel } from "./lazyPanel";
+import { loadKatex } from "../util/lazyKatex";
 
 /** pdf.js, drawio, the document previews and the editor all hang off this one. */
 export const fileViewerPanel = createLazyPanel(
@@ -93,14 +94,19 @@ export function preloadPanels(): Promise<unknown> {
  * Returns a cancel function for the unmount case (a reconnect, a closed tab).
  */
 export function prefetchPanelsWhenIdle(): () => void {
+  // KaTeX rides along: a reply with math then renders typeset the first time.
+  const prefetch = () => {
+    void preloadPanels();
+    loadKatex().catch(() => {});
+  };
   const idle = (globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number })
     .requestIdleCallback;
   if (typeof idle === "function") {
-    const handle = idle(() => void preloadPanels(), { timeout: 4_000 });
+    const handle = idle(prefetch, { timeout: 4_000 });
     const cancel = (globalThis as { cancelIdleCallback?: (handle: number) => void }).cancelIdleCallback;
     return () => cancel?.(handle);
   }
   // Safari has no idle callback: a timer after the first paint is the same intent.
-  const timer = setTimeout(() => void preloadPanels(), 1_500);
+  const timer = setTimeout(prefetch, 1_500);
   return () => clearTimeout(timer);
 }

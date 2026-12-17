@@ -52,7 +52,9 @@ Changes in this fork on top of upstream 0.62.0. Not published to npm: deploy wit
   document previews, session analysis, the security pane and the resource managers are each
   fetched when first shown (and prefetched while the browser is idle) instead of with the
   first page. A chunk that cannot be fetched now fails inside its own pane, which says which
-  panel failed and offers Retry, rather than blanking the application.
+  panel failed and offers Retry, rather than blanking the application. KaTeX is fetched the
+  first time a message may hold math (and prefetched while idle), which takes a further
+  ~260 kB off the first load; if it cannot be fetched, math stays readable as its TeX source.
 - **Readable informative text.** The greys used for paths, placeholders, status lines and
   dimmed read-only rows were below the WCAG AA contrast floor (2.3–2.5:1) in both themes; they
   now meet it (≥ 4.5:1) without losing the distinction between a dimmed row and a plain one.

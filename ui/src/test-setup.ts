@@ -2,10 +2,13 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { preloadCodeEditor } from "./components/lazyCodeEditor";
+import { loadKatex } from "./util/lazyKatex";
 
 // The file editor is lazy in the app; loaded up front here, it renders in the same pass
 // as the click that opens it, as it does in the app once preloaded.
 await preloadCodeEditor();
+// Math renders in the same pass in tests, as it does in an app that has prefetched KaTeX.
+await loadKatex();
 
 // The lazy panels (file viewer, terminal, analysis, managers) are *not* preloaded
 // here. Loading them for every test file would import their whole graph before a

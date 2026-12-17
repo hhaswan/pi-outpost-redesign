@@ -79,7 +79,7 @@ class ChunkBoundary extends Component<
     return (
       <div role="alert" className="flex h-full min-h-[8rem] w-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="max-w-md text-sm text-zinc-600 dark:text-zinc-400">
-          {this.props.label} could not be loaded. Check the connection and try again.
+          {this.props.label} could not be loaded. The connection may have dropped, or the app was updated since this page opened; Retry loads it again.
         </p>
         <button
           type="button"
