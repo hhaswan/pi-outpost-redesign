@@ -39,18 +39,19 @@ for (const decision of ["Refuse", "Allow once"] as const) {
       extensionPaths: [provider, path.join(root, "context.mjs")],
       allowedModels: [model],
     }, { env: { BASH_CALL_LOG: log, BASH_CALL_STEPS: JSON.stringify([{ tool: "run_with_grant", args: { command, reason, directories } }]), NODE_OPTIONS: `--require "${doctor.replaceAll("\\", "/")}"` } });
-    const client = connect(server.wsUrl());
+    let client: ReturnType<typeof connect> | undefined;
     try {
-      await client.waitFor("hello", 30_000);
       await page.setViewportSize(decision === "Refuse" ? { width: 390, height: 740 } : { width: 1440, height: 900 });
       await page.goto(server.base);
       await leaveStartScreen(page);
-      await expect(page.getByRole("textbox", { name: /message pi/i })).toBeEnabled();
+      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
+      client = connect(server.wsUrl());
+      await client.waitFor("hello", 30_000);
       client.send({ type: "prompt", text: "/grant-context" });
       await expect(page.getByText("Evidence 1: review these figures before granting access.", { exact: true })).toBeAttached();
       client.send({ type: "set_model", ...model });
       await client.waitFor("model_changed");
-      await page.getByRole("textbox", { name: /message pi/i }).fill("Keep my sandbox note unsent");
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("Keep my sandbox note unsent");
       client.send({ type: "prompt", text: "Request the sandbox grant." });
       const { request } = await client.waitFor("sandbox_grant_request", 30_000);
       const panel = page.getByRole("region", { name: "The agent asks to run a command beyond its sandbox" });
@@ -91,12 +92,12 @@ for (const decision of ["Refuse", "Allow once"] as const) {
       const results = JSON.parse(await readFile(log, "utf8"));
       expect(results[0].isError).toBe(decision === "Refuse");
       expect(await exists(marker)).toBe(decision === "Allow once");
-      await expect(page.getByRole("textbox", { name: /message pi|steer the agent/i })).toHaveValue("Keep my sandbox note unsent");
+      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("Keep my sandbox note unsent");
     } catch (error) {
       console.log(server.log());
       throw error;
     } finally {
-      client.close();
+      client?.close();
       await server.stop();
       await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
       await rm(beside, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });

@@ -3,7 +3,24 @@ import { readFile } from "node:fs/promises";
 import { createSecureContext, type Server } from "node:tls";
 import type { Socket } from "node:net";
 import type { ServerOptions } from "node:https";
+import type { FastifyReply } from "fastify";
 import type { AppConfig } from "./config.ts";
+
+/** Add a cache dimension while preserving fields set by other HTTP handlers. */
+export function appendVary(reply: FastifyReply, field: string): void {
+  const current = reply.getHeader("Vary");
+  const fields: string[] = [];
+  for (const value of current === undefined ? [] : Array.isArray(current) ? current : [current]) {
+    fields.push(
+      ...String(value)
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    );
+  }
+  if (fields.includes("*") || fields.some((part) => part.toLowerCase() === field.toLowerCase())) return;
+  reply.header("Vary", [...fields, field].join(", "));
+}
 
 /** Read once at startup; a TLS failure never selects a plaintext fallback. */
 export async function listenerTls(config: Pick<AppConfig, "tls">): Promise<ServerOptions | undefined> {

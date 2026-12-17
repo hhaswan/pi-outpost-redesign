@@ -113,13 +113,13 @@ export function CollectionSkills({
           above 35 folders, rather than at line 330 of the one folder holding it. */}
       {!filtering && onCount > 0 && onCount <= SUMMARY_LIMIT ? (
         <div role="region" aria-label="Skills that are on" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-900 dark:bg-emerald-950/30">
-          <p className="px-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">Turned on</p>
+          <p className="px-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">Turned on</p>
           <ul className="mt-1 space-y-1">
             {skills.filter((skill) => enabled.has(skill.relativePath)).map((skill) => (
               <li key={skill.relativePath} className="flex items-start justify-between gap-2 px-1">
                 <span className="min-w-0 text-xs">
                   <span className="font-medium text-zinc-800 dark:text-zinc-100">{skill.name}</span>{" "}
-                  <span className="font-mono text-[11px] text-zinc-500">{skill.group || "(repository root)"}</span>
+                  <span className="font-mono text-xs text-zinc-500">{skill.group || "(repository root)"}</span>
                   <SkillState skill={skill} checked />
                 </span>
                 <button
@@ -127,7 +127,7 @@ export function CollectionSkills({
                   aria-label={`Turn off ${skill.name} (${skill.relativePath})`}
                   disabled={disabled}
                   onClick={() => toggle(skill.relativePath)}
-                  className="shrink-0 rounded border bg-white px-2 py-0.5 text-[11px] disabled:opacity-50 dark:bg-zinc-900"
+                  className="shrink-0 rounded border bg-white px-2 py-0.5 text-xs disabled:opacity-50 dark:bg-zinc-900"
                 >
                   Turn off
                 </button>
@@ -136,8 +136,8 @@ export function CollectionSkills({
           </ul>
         </div>
       ) : null}
-      {skills.length === 0 ? <p className="mt-4 text-xs text-zinc-400">This repository holds no skills.</p> : null}
-      {filtering && matchCount === 0 ? <p className="mt-4 text-xs text-zinc-400">{onlyOn && !needle ? "No skill is on." : "No skill matches."}</p> : null}
+      {skills.length === 0 ? <p className="mt-4 text-xs text-zinc-600">This repository holds no skills.</p> : null}
+      {filtering && matchCount === 0 ? <p className="mt-4 text-xs text-zinc-600">{onlyOn && !needle ? "No skill is on." : "No skill matches."}</p> : null}
       <ul className="mt-3 space-y-2">
         {groups.map((group) => {
           // While filtering, a folder shows only its matches, open, and its bulk
@@ -151,13 +151,13 @@ export function CollectionSkills({
             <li key={group.path} className="rounded-lg border border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button type="button" aria-expanded={open} onClick={() => flip(group.path)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                  <span aria-hidden="true" className="text-xs text-zinc-400">{open ? "▾" : "▸"}</span>
+                  <span aria-hidden="true" className="text-xs text-zinc-500">{open ? "▾" : "▸"}</span>
                   <span className="truncate font-mono text-xs font-medium text-zinc-700 dark:text-zinc-200">{group.label}</span>
-                  <span className="shrink-0 text-[11px] text-zinc-500">{on}/{members.length} on</span>
+                  <span className="shrink-0 text-xs text-zinc-500">{on}/{members.length} on</span>
                 </button>
                 <div className="flex shrink-0 gap-1">
-                  <button type="button" aria-label={`All on in ${group.label}`} disabled={disabled || on === members.length} onClick={() => setAll(members, true)} className="rounded border px-2 py-0.5 text-[11px] disabled:opacity-50">All on</button>
-                  <button type="button" aria-label={`All off in ${group.label}`} disabled={disabled || on === 0} onClick={() => setAll(members, false)} className="rounded border px-2 py-0.5 text-[11px] disabled:opacity-50">All off</button>
+                  <button type="button" aria-label={`All on in ${group.label}`} disabled={disabled || on === members.length} onClick={() => setAll(members, true)} className="rounded border px-2 py-0.5 text-xs disabled:opacity-50">All on</button>
+                  <button type="button" aria-label={`All off in ${group.label}`} disabled={disabled || on === 0} onClick={() => setAll(members, false)} className="rounded border px-2 py-0.5 text-xs disabled:opacity-50">All off</button>
                 </div>
               </div>
               {open ? (
@@ -181,7 +181,7 @@ export function CollectionSkills({
                             <span className="block truncate text-sm text-zinc-800 dark:text-zinc-100">{skill.name}</span>
                             {/* Inline rather than `line-clamp-2`: the embedded build ships no such
                                 utility, and unclamped descriptions made each row six lines tall. */}
-                            {skill.description ? <span title={skill.description} style={CLAMP_TWO_LINES} className="text-[11px] text-zinc-500">{skill.description}</span> : null}
+                            {skill.description ? <span title={skill.description} style={CLAMP_TWO_LINES} className="text-xs text-zinc-500">{skill.description}</span> : null}
                             <SkillState skill={skill} checked={checked} />
                           </span>
                         </label>
@@ -201,11 +201,11 @@ export function CollectionSkills({
 function SkillState({ skill, checked }: { skill: AgentCollectionSkill; checked: boolean }) {
   const suppliedOn = skill.state !== "off";
   if (checked !== suppliedOn) {
-    return <span className="block text-[11px] font-medium text-sky-700 dark:text-sky-300">{checked ? "Pending: on" : "Pending: off"}</span>;
+    return <span className="block text-xs font-medium text-sky-700 dark:text-sky-300">{checked ? "Pending: on" : "Pending: off"}</span>;
   }
-  if (skill.state === "on-loaded") return <span className="block text-[11px] text-emerald-700 dark:text-emerald-400">Loaded</span>;
-  if (skill.state === "on-not-loaded") return <span className="block text-[11px] text-amber-700 dark:text-amber-400">Not loaded — {skill.reason}</span>;
-  if (skill.state === "on-missing") return <span className="block text-[11px] text-rose-700 dark:text-rose-400">Missing — {skill.reason}</span>;
+  if (skill.state === "on-loaded") return <span className="block text-xs text-emerald-700 dark:text-emerald-400">Loaded</span>;
+  if (skill.state === "on-not-loaded") return <span className="block text-xs text-amber-700 dark:text-amber-400">Not loaded — {skill.reason}</span>;
+  if (skill.state === "on-missing") return <span className="block text-xs text-rose-700 dark:text-rose-400">Missing — {skill.reason}</span>;
   return null;
 }
 

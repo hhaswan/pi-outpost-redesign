@@ -25,7 +25,7 @@ const test = base.extend<{ workspace: Workspace; writable: string | null }>({
 
 async function openTree(page: Page, workspace: Workspace) {
   await page.goto(workspace.url);
-  await leaveStartScreen(page);
+  await leaveStartScreen(page, workspace.root);
   await expect(page.getByTitle("connected")).toBeVisible();
   await page.getByTitle("Show files").click();
   await expect(page.locator('[data-drop-directory="writable"]')).toBeVisible();
@@ -184,7 +184,7 @@ test.describe("a fully writable workspace", () => {
     await switchProject(page, workspace.other);
     await releaseReading(page);
     await expect.poll(() => page.evaluate(() => (window as unknown as { treeReadsFinished?: number }).treeReadsFinished)).toBe(1);
-    await page.getByRole("textbox", { name: /message pi/i }).fill("new project draft");
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("new project draft");
     await expect(page.getByText("Importing files…")).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
     expect(messages).toHaveLength(0);

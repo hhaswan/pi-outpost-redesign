@@ -167,7 +167,7 @@ export function GitMenu({ status, selected, log, onFetchLog, onCloseLog, onShowC
                 <span className="min-w-0 flex-1 truncate text-zinc-700 dark:text-zinc-300" title={entry.subject}>
                   {entry.subject}
                 </span>
-                <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-600">
+                <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-400">
                   {entry.author} · {relativeDate(entry.date)}
                 </span>
               </button>

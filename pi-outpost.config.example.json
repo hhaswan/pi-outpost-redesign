@@ -15,6 +15,7 @@
     "allowBash": true
   },
   "workspaceLock": false,
+  "externalFileRoots": {},
   "workspaceIdleTimeoutMs": 1800000,
   "files": {
     "watch": true

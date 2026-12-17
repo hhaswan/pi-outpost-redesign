@@ -139,7 +139,7 @@ describe("ModelBar controls", () => {
       contextUsage: { tokens: 45_000, contextWindow: 200_000, percent: 22.5 },
       sessionUsage: { ...NOTHING, turns: 1, totalTokens: 12_400, cost: 0.42 },
     });
-    const model = screen.getByRole("button", { name: "Model" });
+    const model = screen.getByRole("button", { name: /^Model:/ });
     expect(model.parentElement?.parentElement).toHaveClass("min-w-0", "flex-nowrap");
     expect(model.parentElement?.parentElement).not.toHaveClass("flex-wrap");
     expect(model.parentElement).toHaveClass("min-w-0", "w-full", "max-w-full", "sm:w-auto", "sm:max-w-64");
@@ -169,7 +169,7 @@ describe("ModelBar controls", () => {
 
   it("switches to the model the user picked, provider and id apart", () => {
     const props = renderFull();
-    fireEvent.click(screen.getByRole("button", { name: "Model" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("option", { name: "openai/gpt-5" }));
     expect(props.onSetModel).toHaveBeenCalledWith("openai", "gpt-5");
   });
@@ -177,8 +177,8 @@ describe("ModelBar controls", () => {
   it("keeps a model the server reports but does not list", () => {
     // The picker must not silently show someone else's model.
     renderFull({ model: "local/qwen3" });
-    expect(screen.getByRole("button", { name: "Model" })).toHaveTextContent("local/qwen3");
-    fireEvent.click(screen.getByRole("button", { name: "Model" }));
+    expect(screen.getByRole("button", { name: "Model: local/qwen3" })).toHaveTextContent("local/qwen3");
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     expect(screen.getByText("Current: local/qwen3 (not listed)")).toBeVisible();
   });
 
@@ -240,7 +240,7 @@ describe("ModelBar controls", () => {
 
   it("locks the controls that would race a running turn", () => {
     renderFull({ isStreaming: true });
-    expect(screen.getByRole("button", { name: "Model" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Model:/ })).toBeDisabled();
     expect(screen.getByTitle("thinking level")).toBeDisabled();
   });
 

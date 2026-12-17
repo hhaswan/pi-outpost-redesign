@@ -9,7 +9,7 @@ const base: State = {
   connected: true, authRequired: false, switching: false, agentStarting: false,
   workspace: { root: "/project", name: "Project", activity: "idle" }, workspaces: [],
   sessionId: "session-1", sessionName: "Review changes", isStreaming: false,
-  pendingPrompt: null, dialogQueue: [], errors: [],
+  pendingPrompt: null, dialogQueue: [], errors: [], gitNotice: null, switchTarget: null,
 };
 
 function status() { return screen.getByRole("status").textContent; }
@@ -125,6 +125,25 @@ describe("ActivityStrip", () => {
     expect(status()).toContain("session-1");
     rerender(<ActivityStrip state={{ ...base, sessionName: null, sessionId: "" }} />);
     expect(status()).toContain("Session not yet available");
+  });
+
+  it("a session switch says a conversation is opening, a project switch says the project is", () => {
+    const { rerender } = render(<ActivityStrip state={{ ...base, switching: true, switchTarget: { path: "/s/b.jsonl", name: "Deploy plan" } }} />);
+    expect(status()).toContain("Opening a conversation");
+    rerender(<ActivityStrip state={{ ...base, switching: true, switchTarget: null }} />);
+    expect(status()).toContain("Switching project");
+  });
+
+  it("repeated identical git failures read as one line with their count", () => {
+    const { rerender } = render(<ActivityStrip state={{ ...base, gitNotice: { message: "fatal: not a git repository", count: 1 } }} />);
+    expect(screen.getByTestId("git-notice").textContent).toBe("git: fatal: not a git repository");
+
+    rerender(<ActivityStrip state={{ ...base, gitNotice: { message: "fatal: not a git repository", count: 17 } }} />);
+    expect(screen.getByTestId("git-notice").textContent).toBe("git: fatal: not a git repository (\u00d717)");
+
+    // Not while a switch is in flight: it describes the project being left.
+    rerender(<ActivityStrip state={{ ...base, switching: true, gitNotice: { message: "fatal: not a git repository", count: 17 } }} />);
+    expect(screen.queryByTestId("git-notice")).toBeNull();
   });
 
   it("is one slim line on a phone, keeping the project and session for screen readers", () => {

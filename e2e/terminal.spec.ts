@@ -1,8 +1,18 @@
 /**
  * Playwright E2E test for the integrated interactive web terminal.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { openMore } from "./openMore";
 import { leaveStartScreen } from "./startScreen";
+
+function terminalButton(page: Page) {
+  return page.getByRole("dialog", { name: "Controls" }).getByRole("button", { name: />_ terminal/i });
+}
+
+async function toggleTerminalFromControls(page: Page) {
+  await openMore(page);
+  await terminalButton(page).click();
+}
 
 test.describe("Integrated Terminal (when disabled by default)", () => {
   test("hides terminal button and disarms shortcut on default server", async ({ page }) => {
@@ -10,8 +20,9 @@ test.describe("Integrated Terminal (when disabled by default)", () => {
     await leaveStartScreen(page);
     await expect(page.getByTitle("connected")).toBeVisible();
 
-    // The header button should not exist
-    await expect(page.getByRole("button", { name: />_ terminal/i })).toHaveCount(0);
+    await openMore(page);
+    await expect(terminalButton(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     // Pressing Ctrl+` should not open terminal panel
     await page.keyboard.press("Control+`");
@@ -26,17 +37,12 @@ test.describe("Integrated Terminal (when enabled via config/flag)", () => {
     await expect(page.getByTitle("connected")).toBeVisible();
   });
 
-  test("shows header button and toggles terminal panel", async ({ page }) => {
-    const terminalButton = page.getByRole("button", { name: />_ terminal/i });
-    await expect(terminalButton).toBeVisible();
-
-    // Open terminal via header button
-    await terminalButton.click();
+  test("opens and closes the terminal from More controls", async ({ page }) => {
+    await toggleTerminalFromControls(page);
     await expect(page.getByText("terminal 1")).toBeVisible();
     await expect(page.getByTitle("New Terminal Tab")).toBeVisible();
 
-    // Close / minimize terminal via header button
-    await terminalButton.click();
+    await toggleTerminalFromControls(page);
     await expect(page.getByText("terminal 1")).not.toBeVisible();
   });
 
@@ -52,16 +58,15 @@ test.describe("Integrated Terminal (when enabled via config/flag)", () => {
 
   // openlore: scenario=ConsumerInstallsKeepTheirTerminal spec=npm-install-security
   test("executes a real terminal command after opening and reopening the panel", async ({ page }) => {
-    const button = page.getByRole("button", { name: />_ terminal/i });
-    await button.click();
+    await toggleTerminalFromControls(page);
     const input = page.locator(".xterm-helper-textarea").first();
     await expect(page.locator(".xterm-rows")).toContainText(/[$#>%]/);
     await input.focus();
     await page.keyboard.type(`node -e "console.log('PI_'+'NPM12_BROWSER_OK')"`);
     await page.keyboard.press("Enter");
     await expect(page.locator(".xterm-rows")).toContainText("PI_NPM12_BROWSER_OK");
-    await button.click();
-    await button.click();
+    await toggleTerminalFromControls(page);
+    await toggleTerminalFromControls(page);
     await input.focus();
     await page.keyboard.type(`node -e "console.log('PI_'+'NPM12_REOPEN_OK')"`);
     await page.keyboard.press("Enter");
@@ -70,7 +75,7 @@ test.describe("Integrated Terminal (when enabled via config/flag)", () => {
   });
 
   test("supports adding and renaming terminal tabs", async ({ page }) => {
-    await page.getByRole("button", { name: />_ terminal/i }).click();
+    await toggleTerminalFromControls(page);
     await expect(page.getByText("terminal 1")).toBeVisible();
 
     // Add second tab

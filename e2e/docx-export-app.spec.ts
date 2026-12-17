@@ -106,7 +106,7 @@ test("survives the viewer being closed while an export is running", async ({ pag
   await page.waitForTimeout(2500);
 
   // The application is still there and still usable.
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -121,7 +121,7 @@ test("survives the project changing under a running export", async ({ page }) =>
   await page.getByRole("menuitem").filter({ hasText: process.env.PI_E2E_SECOND_PROJECT! }).click();
   await page.waitForTimeout(2500);
 
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

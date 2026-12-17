@@ -19,21 +19,20 @@ async function compileWeb() {
   return result.css;
 }
 
-async function compileEmbedVariant() {
-  // Embed uses Tailwind 4; web uses Tailwind 3. Exercise the actual shared
-  // stylesheet's variant, not a test-only copy of its selector.
+async function compileEmbed() {
+  // Compile the stylesheet mounted by the widget, including its shared
+  // @apply rules. Compiling only the variant misses an absent theme import.
   const { compile } = await import('@tailwindcss/node');
-  const source = await readFile(path.join(root, 'web/src/index.css'), 'utf8');
-  const variant = source.match(/@custom-variant dark\s*\([^;]+;/)?.[0];
-  assert.ok(variant, 'shared stylesheet must define the embed dark variant');
-  const compiler = await compile(`@import "tailwindcss";\n${variant}`, {
-    base: root,
+  const base = path.join(root, 'embed/src');
+  const source = await readFile(path.join(base, 'index.css'), 'utf8');
+  const compiler = await compile(source, {
+    base,
     onDependency() {},
   });
   return compiler.build(['bg-white', 'dark:bg-black']);
 }
 
-for (const [pipeline, compile] of [['web', compileWeb], ['embed variant', compileEmbedVariant]]) {
+for (const [pipeline, compile] of [['web', compileWeb], ['embed', compileEmbed]]) {
   test(`${pipeline}: ExplicitThemeUtilities and ShadowHostThemeUtilities`, async () => {
     const css = await compile();
     assert.ok(css.includes(`.dark\\:bg-black${selector}`), 'dark utility must use explicit root/host selectors');

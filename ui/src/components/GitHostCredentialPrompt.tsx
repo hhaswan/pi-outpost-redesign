@@ -102,20 +102,20 @@ export function GitHostList({
   const busy = pending !== null && removing?.requestId === pending.requestId && removing.status === "saving";
   return (
     <section className="mt-3" aria-label="Git hosts">
-      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Git hosts</h4>
+      <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Git hosts</h4>
       {hosts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">No Git host credential stored. Agent resources asks for one when a repository needs it.</p>
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">No Git host credential stored. Agent resources asks for one when a repository needs it.</p>
       ) : (
         <ul className="mt-1 space-y-1">
           {hosts.map((entry) => (
             <li key={entry.host} className="flex items-center justify-between gap-2 rounded border border-zinc-200 px-2 py-1.5 dark:border-zinc-700">
-              <span className="min-w-0 truncate text-xs"><span className="font-medium text-zinc-800 dark:text-zinc-200">{hostLabel(entry.host)}</span><span className="ml-2 text-[11px] text-zinc-500 dark:text-zinc-400">{entry.username}</span></span>
+              <span className="min-w-0 truncate text-xs"><span className="font-medium text-zinc-800 dark:text-zinc-200">{hostLabel(entry.host)}</span><span className="ml-2 text-xs text-zinc-500 dark:text-zinc-400">{entry.username}</span></span>
               {!locked && onRemove ? (
                 <button
                   type="button"
                   disabled={busy && pending?.host === entry.host}
                   aria-label={`Remove the credential for ${hostLabel(entry.host)}`}
-                  className="shrink-0 rounded-full border px-2 py-1 text-[11px] disabled:opacity-50 hover:opacity-80 transition-opacity"
+                  className="shrink-0 rounded-full border px-2 py-1 text-xs disabled:opacity-50 hover:opacity-80 transition-opacity"
                   onClick={() => setPending({ host: entry.host, requestId: onRemove(entry.host) })}
                 >
                   {busy && pending?.host === entry.host ? "Removing…" : "Remove"}
@@ -125,7 +125,7 @@ export function GitHostList({
           ))}
         </ul>
       )}
-      {failed ? <p role="alert" className="mt-1 text-[11px] text-red-600">{failed}</p> : null}
+      {failed ? <p role="alert" className="mt-1 text-xs text-red-600">{failed}</p> : null}
     </section>
   );
 }

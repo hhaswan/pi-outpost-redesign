@@ -10,7 +10,7 @@ export function SplitDiffBlock({ lines, fill = false }: { lines: DiffLine[]; fil
     >
       {rowsWithContext(toSideBySide(lines)).map((row, i) =>
         row === null ? (
-          <div key={i} className="bg-zinc-100 px-2 text-center text-zinc-400 dark:bg-zinc-800/60 dark:text-zinc-600">
+          <div key={i} className="bg-zinc-100 px-2 text-center text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400">
             ⋯
           </div>
         ) : (
@@ -50,7 +50,7 @@ export function DiffBlock({ lines }: { lines: DiffLine[] }) {
     <pre className="max-h-72 overflow-auto rounded border border-zinc-200 font-mono text-xs leading-relaxed dark:border-zinc-800">
       {withContext(lines).map((line, i) =>
         line === null ? (
-          <div key={i} className="bg-zinc-100 px-2 text-center text-zinc-400 dark:bg-zinc-800/60 dark:text-zinc-600">
+          <div key={i} className="bg-zinc-100 px-2 text-center text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-400">
             ⋯
           </div>
         ) : (

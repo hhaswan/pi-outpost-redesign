@@ -119,9 +119,20 @@ async function connected(items: unknown[] = [], hello: Record<string, unknown> =
   return result;
 }
 
-/** The requestId of the last frame the hook sent. */
+/**
+ * The requestId of the last frame the hook sent that correlates one.
+ *
+ * Frames without a requestId are skipped rather than returning `undefined`: the
+ * client also sends uncorrelated ones (directory subscriptions follow a listing as
+ * soon as the tree changes), and a test asking for "the request I just made" means
+ * the last request, not the last frame.
+ */
 function lastRequestId() {
-  return JSON.parse(mockWs!.sent[mockWs!.sent.length - 1]).requestId as string;
+  for (let i = mockWs!.sent.length - 1; i >= 0; i--) {
+    const frame = JSON.parse(mockWs!.sent[i]) as { requestId?: string };
+    if (typeof frame.requestId === "string") return frame.requestId;
+  }
+  throw new Error("no correlated frame was sent");
 }
 
 const userItem = (text: string) => ({ kind: "user", text });
@@ -780,6 +791,9 @@ describe("browser sign-in", () => {
     const { result } = renderHook(() => useAgent());
     await waitFor(() => expect(result.current.state.authRequired).toBe(true));
     expect(result.current.session).toMatchObject({ signedIn: false, ca: true });
+    act(() => mockWs!.open());
+    expect(result.current.state.authRequired).toBe(true);
+    expect(result.current.state.connected).toBe(false);
     const before = calls.filter((url) => url === "/api/session").length;
     const renewal = intervals.mock.calls.find(([, delay]) => delay === 6 * 60 * 60 * 1000);
     expect(renewal).toBeDefined();
@@ -852,11 +866,24 @@ describe("new tab start screen", () => {
   it("New tab shows the start screen instead of the default project's conversation", () => {
     const { result } = fresh();
     expect(result.current.state.startScreen).toBe(true);
-    expect(frames()).toEqual([{ type: "recent_sessions" }]);
+    expect(frames().filter((frame) => frame.type === "recent_sessions")).toEqual([{ type: "recent_sessions", progressive: true }]);
     // Nothing remembered: a refresh on the start screen comes back to it.
     expect(stored()).toBeNull();
     act(() => mockWs!.receive({ type: "recent_sessions", sessions: [recent("a.jsonl")] }));
     expect(result.current.state.recentSessions?.map((s) => s.path)).toEqual(["a.jsonl"]);
+  });
+
+  it("shows the indexed Recent page while preserving a complete list during another partial reply", () => {
+    const { result } = fresh();
+    const indexed = recent("indexed.jsonl", main.root, { name: "Indexed title", messageCount: 1 });
+    const cli = recent("cli.jsonl", main.root, { name: "CLI title", messageCount: 3 });
+    act(() => mockWs!.receive({ type: "recent_sessions", partial: true, sessions: [] }));
+    expect(result.current.state.recentSessions).toBeNull();
+    act(() => mockWs!.receive({ type: "recent_sessions", partial: true, sessions: [indexed] }));
+    expect(result.current.state.recentSessions).toEqual([indexed]);
+    act(() => mockWs!.receive({ type: "recent_sessions", sessions: [cli, indexed] }));
+    act(() => mockWs!.receive({ type: "recent_sessions", partial: true, sessions: [indexed] }));
+    expect(result.current.state.recentSessions).toEqual([cli, indexed]);
   });
 
   it("Start a new chat in another project", () => {
@@ -1038,7 +1065,8 @@ describe("switching projects", () => {
 
     // The user works with alpha's files before its agent is there.
     act(() => result.current.listDirectory(""));
-    const listing = JSON.parse(mockWs!.sent.at(-1)!) as { requestId: string };
+    // The last *listing*: uncorrelated frames (directory subscriptions) follow it.
+    const listing = JSON.parse([...mockWs!.sent].reverse().find((frame) => JSON.parse(frame).type === "list_directory")!) as { requestId: string };
     act(() => mockWs!.receive({ type: "directory_listing", requestId: listing.requestId, path: "", entries: [{ name: "alpha.md", type: "file" }] }));
     await waitFor(() => expect(result.current.state.fileTree[""]).toHaveLength(1));
 
@@ -1055,7 +1083,8 @@ describe("switching projects", () => {
     act(() => mockWs!.receive({ ...switched("/srv/alpha"), type: "workspace_starting", sessionId: "", agentStarting: true }));
     await waitFor(() => expect(result.current.state.agentStarting).toBe(true));
     act(() => result.current.listDirectory(""));
-    const listing = JSON.parse(mockWs!.sent.at(-1)!) as { requestId: string };
+    // The last *listing*: uncorrelated frames (directory subscriptions) follow it.
+    const listing = JSON.parse([...mockWs!.sent].reverse().find((frame) => JSON.parse(frame).type === "list_directory")!) as { requestId: string };
     act(() => mockWs!.receive({ type: "directory_listing", requestId: listing.requestId, path: "", entries: [{ name: "alpha.md", type: "file" }] }));
     await waitFor(() => expect(result.current.state.fileTree[""]).toHaveLength(1));
 
@@ -1700,6 +1729,18 @@ describe("user_entries pairing", () => {
 // ---------------------------------------------------------------------------
 // Stale answers — every one of these guards a silent wrong-data bug
 // ---------------------------------------------------------------------------
+it("carries read-only file content to the viewer without sending a write", async () => {
+  const result = await connected();
+  const path = "/home/reports/notes.md";
+  act(() => result.current.readFile(path));
+  expect(JSON.parse(mockWs!.sent.at(-1)!)).toMatchObject({ type: "read_file", path });
+  act(() => mockWs!.receive({ type: "file_content", requestId: lastRequestId(), path, content: "notes", size: 5, mtimeMs: 1, readOnly: true }));
+  expect(result.current.state.openFile).toMatchObject({ status: "loaded", path, readOnly: true });
+  const before = mockWs!.sent.length;
+  act(() => result.current.writeFile(path, "replacement", 1, true));
+  expect(mockWs!.sent).toHaveLength(before);
+});
+
 describe("stale responses", () => {
   it("ignores file content for a read the user has moved on from", async () => {
     const result = await connected();
@@ -2682,12 +2723,13 @@ describe("git messages", () => {
     expect(result.current.state.errors).toEqual([]);
   });
 
-  it("shows any other git failure in the error banner", async () => {
+  it("shows any other git failure as one notice outside the transcript", async () => {
     const result = await connected();
 
     act(() => mockWs!.receive({ type: "git_error", requestId: "gitshow:1", message: "bad revision" }));
 
-    await waitFor(() => expect(result.current.state.errors).toEqual(["git: bad revision"]));
+    await waitFor(() => expect(result.current.state.gitNotice).toEqual({ message: "bad revision", count: 1 }));
+    expect(result.current.state.errors).toEqual([]);
   });
 });
 
@@ -2878,6 +2920,21 @@ describe("extension UI", () => {
     act(() => result.current.dismissNotification("n1"));
     await waitFor(() => expect(result.current.state.notifications).toHaveLength(1));
     expect(result.current.state.notifications[0].id).toBe("n2");
+  });
+
+  it("keeps an active toast through a refresh of its conversation and clears it on a switch", async () => {
+    const workspace = { root: "/project", id: "main", name: "Project" };
+    const result = await connected([], { workspace });
+    act(() => mockWs!.receive(request({ id: "n1", method: "notify", message: "still relevant" })));
+    const snapshot = {
+      type: "session_replaced", sessionId: "sess_1", workspace,
+      items: [], models: [], commands: [], model: "", thinkingLevel: "off", isStreaming: false,
+    };
+    const notifications = result.current.state.notifications;
+    act(() => mockWs!.receive(snapshot));
+    expect(result.current.state.notifications).toBe(notifications);
+    act(() => mockWs!.receive({ ...snapshot, workspace: { ...workspace, id: "side" } }));
+    expect(result.current.state.notifications).toEqual([]);
   });
 });
 
@@ -3494,10 +3551,11 @@ describe("the file-history pane", () => {
 });
 
 describe("git errors that belong nowhere in particular", () => {
-  it("land in the error list", async () => {
+  it("land in the status notice, not the conversation", async () => {
     const result = await connected();
     act(() => mockWs!.receive({ type: "git_error", requestId: "gitshow:1", message: "git is not available" }));
-    await waitFor(() => expect(result.current.state.errors).toContain("git: git is not available"));
+    await waitFor(() => expect(result.current.state.gitNotice).toMatchObject({ message: "git is not available" }));
+    expect(result.current.state.errors).toEqual([]);
   });
 
   it("but a viewer diff failure lands in the viewer", async () => {
@@ -3532,9 +3590,9 @@ describe("commands on the wire", () => {
     ["setModel", (api) => api.setModel("anthropic", "opus"), { type: "set_model", provider: "anthropic", id: "opus" }],
     ["setThinking", (api) => api.setThinking("high"), { type: "set_thinking", level: "high" }],
     ["newSession", (api) => api.newSession(), { type: "new_session" }],
-    ["switchSession", (api) => api.switchSession("/s/a.jsonl"), { type: "switch_session", path: "/s/a.jsonl" }],
+    ["switchSession", (api) => api.switchSession("/s/a.jsonl"), { type: "switch_session", path: "/s/a.jsonl", followHolder: true }],
     ["deleteSession", (api) => api.deleteSession("/s/a.jsonl"), { type: "delete_session", path: "/s/a.jsonl" }],
-    ["listSessions", (api) => api.listSessions(), { type: "list_sessions" }],
+    ["listSessions", (api) => api.listSessions(), { type: "list_sessions", progressive: true }],
     ["renameSession", (api) => api.renameSession("/s/a.jsonl", "notes"), { type: "rename_session", path: "/s/a.jsonl", name: "notes" }],
     ["listTree", (api) => api.listTree(), { type: "list_tree" }],
     ["navigateTree", (api) => api.navigateTree("e1"), { type: "navigate_tree", entryId: "e1" }],
@@ -3682,6 +3740,8 @@ describe("directory_changed", () => {
   /** Expand `path` and answer the listing, so the tree is actually holding it. */
   async function withExpanded(paths: string[]) {
     const result = await connected();
+    // A tree is only held while it is shown: a closed panel re-lists nothing.
+    act(() => result.current.setFilesPanelOpen(true));
     for (const path of paths) {
       act(() => result.current.listDirectory(path));
       act(() =>
@@ -4537,6 +4597,20 @@ describe("fileIo: reading and writing a file that is not the open one", () => {
   });
 });
 
+describe("file browser root", () => {
+  it("carries the server's absolute root and path separator from the snapshot", async () => {
+    const result = await connected([], { root: "/home/user/proj", pathSeparator: "/" });
+    expect(result.current.state.root).toBe("/home/user/proj");
+    expect(result.current.state.pathSeparator).toBe("/");
+  });
+
+  it("leaves both absent when an older server's snapshot does not send them", async () => {
+    const result = await connected();
+    expect(result.current.state.root).toBeUndefined();
+    expect(result.current.state.pathSeparator).toBeUndefined();
+  });
+});
+
 describe("directory import requests", () => {
   it("sends an explicit existing destination, including the root, and resolves the saved name", async () => {
     const result = await connected([], { workspace: { id: "work", root: "/work", name: "work", activity: "idle", needsAttention: false } });
@@ -4679,4 +4753,251 @@ it("a CLI-synced conversation replaces the transcript only, and only for its own
   expect(result.current.state.sessionName).toBe("Named in CLI");
   expect(result.current.state.notifications).toBe(notifications);
   expect(result.current.state.sessionId).toBe("sess_1");
+});
+
+// ---------------------------------------------------------------------------
+// What an idle client asks for. A closed Files panel displays no directory, so
+// it subscribes to none and re-lists none; what changed meanwhile is re-listed
+// when it opens.
+// ---------------------------------------------------------------------------
+describe("directory notifications and the Files panel", () => {
+  const frames = () => mockWs!.sent.map((frame) => JSON.parse(frame) as ClientMessage);
+  const listings = () => frames().filter((frame) => frame.type === "list_directory");
+  const subscriptions = () => frames().filter((frame) => frame.type === "subscribe_directories" || frame.type === "unsubscribe_directories");
+
+  /** The requestId of the last listing asked for (subscriptions carry none). */
+  const lastListId = () => {
+    const listing = listings().at(-1) as { requestId: string } | undefined;
+    return listing!.requestId;
+  };
+
+  /** A connected hook whose tree holds the root and one directory under it. */
+  async function withTree() {
+    const result = await connected();
+    act(() => result.current.setFilesPanelOpen(true));
+    act(() => result.current.listDirectory(""));
+    act(() => mockWs!.receive({ type: "directory_listing", path: "", requestId: lastListId(), entries: [] }));
+    act(() => result.current.listDirectory("src"));
+    act(() => mockWs!.receive({ type: "directory_listing", path: "src", requestId: lastListId(), entries: [] }));
+    await waitFor(() => expect(Object.keys(result.current.state.fileTree).sort()).toEqual(["", "src"]));
+    mockWs!.sent.length = 0;
+    return result;
+  }
+
+  it("directory_changed while files panel closed does not relist", async () => {
+    const result = await withTree();
+    act(() => result.current.setFilesPanelOpen(false));
+    mockWs!.sent.length = 0;
+
+    act(() => mockWs!.receive({ type: "directory_changed", path: "src" }));
+    act(() => mockWs!.receive({ type: "directory_changed", path: "" }));
+
+    expect(listings()).toEqual([]);
+  });
+
+  it("opening the files panel relists what the tree holds, once", async () => {
+    const result = await withTree();
+    act(() => result.current.setFilesPanelOpen(false));
+    act(() => mockWs!.receive({ type: "directory_changed", path: "src" }));
+    mockWs!.sent.length = 0;
+
+    act(() => result.current.setFilesPanelOpen(true));
+
+    expect(listings().map((frame) => (frame as { path: string }).path).sort()).toEqual(["", "src"]);
+  });
+
+  it("re-lists on opening even when nothing was reported, because nothing is reported while closed", async () => {
+    // The subscription is what silences the closed panel: no notification arrives,
+    // so "unchanged" cannot be told from "changed and not announced".
+    const result = await withTree();
+    act(() => result.current.setFilesPanelOpen(false));
+    mockWs!.sent.length = 0;
+
+    act(() => result.current.setFilesPanelOpen(true));
+
+    expect(listings().map((frame) => (frame as { path: string }).path).sort()).toEqual(["", "src"]);
+  });
+
+  it("a repeated open with no close in between asks only once", async () => {
+    const result = await withTree();
+    act(() => result.current.setFilesPanelOpen(false));
+    act(() => result.current.setFilesPanelOpen(true));
+    mockWs!.sent.length = 0;
+
+    act(() => result.current.setFilesPanelOpen(true));
+
+    expect(listings()).toEqual([]);
+  });
+
+  it("a closed files panel subscribes to no directory, an open one to what the tree holds", async () => {
+    const result = await withTree();
+
+    act(() => result.current.setFilesPanelOpen(false));
+    await waitFor(() => expect(subscriptions().at(-1)).toEqual({ type: "unsubscribe_directories", paths: ["", "src"] }));
+
+    mockWs!.sent.length = 0;
+    act(() => result.current.setFilesPanelOpen(true));
+    await waitFor(() => expect(subscriptions().at(-1)).toEqual({ type: "subscribe_directories", paths: ["", "src"] }));
+  });
+
+  it("a file that is open keeps being re-read while the panel is closed", async () => {
+    const result = await withTree();
+    act(() => result.current.readFile("src/a.ts"));
+    const readId = (frames().filter((frame) => frame.type === "read_file").at(-1) as { requestId: string }).requestId;
+    act(() => mockWs!.receive({ type: "file_content", requestId: readId, path: "src/a.ts", content: "x", size: 1, mtimeMs: 1 }));
+    await waitFor(() => expect(result.current.state.openFile?.status).toBe("loaded"));
+    act(() => result.current.setFilesPanelOpen(false));
+    expect(subscriptions().at(-1)).toEqual({ type: "unsubscribe_directories", paths: [""] });
+    mockWs!.sent.length = 0;
+
+    act(() => mockWs!.receive({ type: "directory_changed", path: "src" }));
+
+    expect(frames().filter((frame) => frame.type === "read_file")).toHaveLength(1);
+    expect(listings()).toEqual([]);
+  });
+
+  // openlore: scenario=OpenFileConsumersRetainTheirDirectorySubscription spec=file
+  it("holds a directory subscription for inline readers until the last one detaches", async () => {
+    const result = await withTree();
+    act(() => result.current.setFilesPanelOpen(false));
+    const first = vi.fn();
+    const second = vi.fn();
+    const register = (path: string, notify: () => void) => {
+      let unsubscribe = () => {};
+      act(() => { unsubscribe = result.current.fileIo.onChanged(path, notify); });
+      return unsubscribe;
+    };
+    const detachFirst = register("diagrams/first.drawio", first);
+    const detachSecond = register("diagrams/second.drawio", second);
+    expect(subscriptions().at(-1)).toEqual({ type: "subscribe_directories", paths: ["diagrams"] });
+    mockWs!.sent.length = 0;
+
+    act(detachFirst);
+    expect(subscriptions()).toEqual([]);
+    act(() => mockWs!.receive({ type: "directory_changed", path: "diagrams" }));
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+    expect(listings()).toEqual([]);
+    act(detachSecond);
+    expect(subscriptions()).toEqual([{ type: "unsubscribe_directories", paths: ["diagrams"] }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Git failures that belong to no pane: one notice outside the transcript.
+// ---------------------------------------------------------------------------
+describe("git failures outside the transcript", () => {
+  it("repeated identical git_error collapses into one notice", async () => {
+    const result = await connected();
+    for (let i = 0; i < 17; i++) {
+      act(() => mockWs!.receive({ type: "git_error", requestId: `git:${i}`, message: "fatal: not a git repository" }));
+    }
+
+    expect(result.current.state.gitNotice).toEqual({ message: "fatal: not a git repository", count: 17 });
+    expect(result.current.state.errors).toEqual([]);
+  });
+
+  it("a different failure replaces the notice, and an answer clears it", async () => {
+    const result = await connected();
+    act(() => mockWs!.receive({ type: "git_error", requestId: "git:1", message: "fatal: not a git repository" }));
+    act(() => mockWs!.receive({ type: "git_error", requestId: "git:2", message: "git took too long" }));
+    expect(result.current.state.gitNotice).toEqual({ message: "git took too long", count: 1 });
+
+    act(() => mockWs!.receive({ type: "git_status", requestId: "git:3", repos: [], files: [] }));
+    expect(result.current.state.gitNotice).toBeNull();
+  });
+
+  it("no status is asked for while git is unavailable", async () => {
+    const result = await connected([], { gitAvailable: false });
+    mockWs!.sent.length = 0;
+    act(() => result.current.fetchGitStatus());
+    act(() => mockWs!.receive({ type: "agent_end" }));
+
+    expect(mockWs!.sent.map((frame) => JSON.parse(frame).type)).not.toContain("git_status");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two sources describe the same sessions. The stronger one wins, and nothing
+// already displayed is replaced by a reply that knows less.
+// ---------------------------------------------------------------------------
+describe("session list titles and counts", () => {
+  const indexed = { path: "/s/a.jsonl", id: "a", name: "Release checklist", firstMessage: "hello", modified: "2026-01-01", messageCount: 42 };
+
+  it("title from index is not replaced by transcript-derived title", async () => {
+    const result = await connected();
+    act(() => mockWs!.receive({ type: "sessions", sessions: [indexed] }));
+    expect(result.current.state.sessions?.[0]).toMatchObject({ name: "Release checklist", messageCount: 42 });
+
+    // The transcript scan answers next: no name, no count, a title derived from the first message.
+    act(() => mockWs!.receive({ type: "sessions", sessions: [{ path: "/s/a.jsonl", id: "a", firstMessage: "hello", modified: "2026-01-01" }] }));
+
+    expect(result.current.state.sessions?.[0]).toMatchObject({ name: "Release checklist", messageCount: 42 });
+  });
+
+  it("the message count survives a later reply that does not carry one", async () => {
+    const result = await connected();
+    act(() => mockWs!.receive({ type: "recent_sessions", sessions: [{ ...indexed, root: "/project", projectName: "project" }] }));
+    act(() => mockWs!.receive({ type: "recent_sessions", sessions: [{ path: "/s/a.jsonl", id: "a", firstMessage: "hello", modified: "2026-01-02", root: "/project", projectName: "project" }] }));
+
+    expect(result.current.state.recentSessions?.[0].messageCount).toBe(42);
+    expect(result.current.state.recentSessions?.[0].modified).toBe("2026-01-02");
+  });
+
+  it("a rename is not undone by the merge, and clearing a name is not resurrected", async () => {
+    const result = await connected();
+    act(() => mockWs!.receive({ type: "sessions", sessions: [indexed] }));
+
+    act(() => result.current.renameSession("/s/a.jsonl", "Renamed"));
+    expect(result.current.state.sessions?.[0].name).toBe("Renamed");
+    act(() => mockWs!.receive({ type: "sessions", sessions: [{ ...indexed, name: "Renamed" }] }));
+    expect(result.current.state.sessions?.[0].name).toBe("Renamed");
+
+    act(() => result.current.renameSession("/s/a.jsonl", ""));
+    act(() => mockWs!.receive({ type: "sessions", sessions: [{ path: "/s/a.jsonl", id: "a", firstMessage: "hello", modified: "2026-01-01", messageCount: 42 }] }));
+    expect(result.current.state.sessions?.[0].name).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A switch in flight names its destination, and advisory toasts do not pile up.
+// ---------------------------------------------------------------------------
+describe("switching to another session", () => {
+  it("names the destination while the switch is in flight", async () => {
+    const result = await connected([userItem("old conversation")]);
+    act(() => mockWs!.receive({ type: "sessions", sessions: [{ path: "/s/b.jsonl", id: "b", name: "Deploy plan", firstMessage: "hi", modified: "2026-01-01", messageCount: 3 }] }));
+
+    act(() => result.current.switchSession("/s/b.jsonl"));
+
+    expect(result.current.state.switching).toBe(true);
+    expect(result.current.state.switchTarget).toEqual({ path: "/s/b.jsonl", name: "Deploy plan" });
+  });
+
+  it("a refused switch puts the conversation back rather than leaving it hidden", async () => {
+    const result = await connected([userItem("old conversation")]);
+    act(() => result.current.switchSession("/s/b.jsonl"));
+    act(() => mockWs!.receive({ type: "workspace_error", message: "that session is open elsewhere" }));
+
+    expect(result.current.state.switching).toBe(false);
+    expect(result.current.state.switchTarget).toBeNull();
+    expect(result.current.state.items).toEqual([userItem("old conversation")]);
+  });
+
+  it("a dropped connection during a switch clears the loading state", async () => {
+    const result = await connected([userItem("old conversation")]);
+    act(() => result.current.switchSession("/s/b.jsonl"));
+    act(() => mockWs!.disconnect(1006));
+
+    expect(result.current.state.switching).toBe(false);
+    expect(result.current.state.switchTarget).toBeNull();
+  });
+
+  it("the same advisory text raises one toast per session", async () => {
+    const result = await connected();
+    const notify = (id: string) => mockWs!.receive({ type: "extension_ui_request", method: "notify", id, message: "Reindexing the workspace" });
+    act(() => notify("n1"));
+    act(() => notify("n2"));
+
+    expect(result.current.state.notifications).toHaveLength(1);
+  });
 });

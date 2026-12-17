@@ -285,6 +285,17 @@ describe("status across several repositories", () => {
     const broken: GitRepo = { toplevel: path.join(root, "gone"), cwd: path.join(root, "gone"), id: "gone" };
     await assert.rejects(() => gitStatus([broken]));
   });
+
+  // openlore: scenario=StatusAfterTheLastRepositoryDisappears spec=git
+  test("a stale repository in an existing directory returns empty status and signals rediscovery", async () => {
+    const ordinaryDirectory = path.join(root, "ordinary");
+    mkdirSync(ordinaryDirectory);
+    const repo: GitRepo = { toplevel: ordinaryDirectory, cwd: ordinaryDirectory, id: "ordinary" };
+    const status = await gitStatus([repo]);
+    assert.deepEqual(status.repos, []);
+    assert.deepEqual(status.files, []);
+    assert.deepEqual(status.missing, ["ordinary"]);
+  });
 });
 
 // ---------------------------------------------------------------------------

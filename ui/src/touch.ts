@@ -11,6 +11,14 @@
 export const TOUCH_TARGET =
   "[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11";
 
+/**
+ * The floor for a mouse too: 24×24px (WCAG 2.5.8 AA), for a small icon control —
+ * a card's copy/edit/chevron — that `TOUCH_TARGET` only grows on a coarse pointer
+ * or a narrow screen. Combine with `TOUCH_TARGET` where the control should still
+ * grow further for touch.
+ */
+export const MIN_HIT_TARGET = "min-h-6 min-w-6";
+
 /** Only the height: for full-width rows, whose width is already wide enough. */
 export const TOUCH_ROW = "[@media(pointer:coarse)]:min-h-11 max-md:min-h-11";
 

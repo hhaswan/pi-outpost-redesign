@@ -23,18 +23,85 @@ export function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;
 }
 
+/**
+ * What one rendered line of the tree is: an entry, or one of the lines a directory
+ * shows instead of entries — the open creation input, "loading…", a listing error,
+ * "empty". Flattening them all into one list is what lets the panel render a window
+ * of lines instead of every line a 10.000-entry directory would otherwise mount.
+ */
+export type FlatRowType = "entry" | "creation" | "loading" | "error" | "empty";
+
+export interface FlatRow {
+  type: FlatRowType;
+  /** Entry rows: the entry's path. Other rows: the directory they belong to. */
+  path: string;
+  /** The directory this line sits in ("" = the browser root). */
+  dir: string;
+  /** Indentation steps from the root, as the rows have always been padded. */
+  depth: number;
+  entry?: DirEntry;
+  kind?: RowKind;
+  /**
+   * `aria-posinset`/`aria-setsize` for entry rows: a window of rendered rows says
+   * nothing about how many siblings a row has, so each row has to carry it.
+   */
+  posinset?: number;
+  setsize?: number;
+  /** A listing error's message. */
+  message?: string;
+}
+
+export interface FlattenOptions {
+  /** The directory whose creation input is open, if one is ("" = the browser root). */
+  creationIn?: string | null;
+  /** Where to start: the browser root by default. */
+  dir?: string;
+}
+
+/**
+ * Every line on screen, in display order, with its depth: a folder's lines follow it
+ * only while it is open. The order inside a directory is the order the rows were
+ * always rendered in — the creation input first, then the directory's own lines.
+ */
+export function flattenRows(
+  tree: Record<string, DirState>,
+  openPaths: ReadonlySet<string>,
+  options: FlattenOptions = {},
+): FlatRow[] {
+  const rows: FlatRow[] = [];
+  const walk = (dir: string, depth: number) => {
+    const hasInput = options.creationIn !== undefined && options.creationIn !== null && options.creationIn === dir;
+    if (hasInput) rows.push({ type: "creation", path: dir, dir, depth });
+    const listing = tree[dir];
+    if (listing === undefined) return;
+    if (listing === "loading") {
+      rows.push({ type: "loading", path: dir, dir, depth });
+      return;
+    }
+    if ("error" in listing) {
+      rows.push({ type: "error", path: dir, dir, depth, message: listing.error });
+      return;
+    }
+    if (listing.length === 0) {
+      if (!hasInput) rows.push({ type: "empty", path: dir, dir, depth });
+      return;
+    }
+    listing.forEach((entry, index) => {
+      const path = joinPath(dir, entry.name);
+      const kind: RowKind = isDirectoryEntry(entry.type) ? "directory" : "file";
+      rows.push({ type: "entry", path, dir, depth, entry, kind, posinset: index + 1, setsize: listing.length });
+      if (kind === "directory" && openPaths.has(path)) walk(path, depth + 1);
+    });
+  };
+  walk(options.dir ?? "", 0);
+  return rows;
+}
+
 /** Every row on screen, in display order: a folder's rows follow it only while it is open. */
 export function visibleRows(tree: Record<string, DirState>, openPaths: ReadonlySet<string>, dir = ""): VisibleRow[] {
-  const listing = tree[dir];
-  if (!Array.isArray(listing)) return [];
-  const rows: VisibleRow[] = [];
-  for (const entry of listing) {
-    const path = joinPath(dir, entry.name);
-    const kind: RowKind = isDirectoryEntry(entry.type) ? "directory" : "file";
-    rows.push({ path, kind, entry });
-    if (kind === "directory" && openPaths.has(path)) rows.push(...visibleRows(tree, openPaths, path));
-  }
-  return rows;
+  return flattenRows(tree, openPaths, { dir }).flatMap((row) =>
+    row.type === "entry" && row.entry && row.kind ? [{ path: row.path, kind: row.kind, entry: row.entry }] : [],
+  );
 }
 
 /** Every path some listing in hand names: a selection keeps only these. */
@@ -79,6 +146,8 @@ export type RowActionId =
   | "reference"
   | "unreference"
   | "download"
+  | "copy-path"
+  | "copy-relative-path"
   | "rename"
   | "move"
   | "delete";
@@ -98,6 +167,8 @@ export const ROW_ACTION_SYMBOL: Record<RowActionId, string> = {
   reference: "@",
   unreference: "@",
   download: "⤓",
+  "copy-path": "⧉",
+  "copy-relative-path": "⧉",
   rename: "✎",
   move: "→",
   delete: "×",
@@ -135,6 +206,9 @@ export interface ActionHandlers {
   createFolder: boolean;
   reference: boolean;
   download: boolean;
+  /** Absent when the server's absolute browser root is not known: an absolute path would be a guess. */
+  copyPath: boolean;
+  copyRelativePath: boolean;
   rename: boolean;
   move: boolean;
   moveMany: boolean;
@@ -186,6 +260,12 @@ export function rowActions(entries: readonly ActionEntry[], handlers: ActionHand
     const label = single ? (single.kind === "directory" ? "Download as .zip" : "Download") : `Download ${count(entries.length)} as .zip`;
     share.push({ id: "download", label });
   }
+  if (handlers.copyPath) {
+    share.push({ id: "copy-path", label: single ? "Copy path" : `Copy ${entries.length} paths` });
+  }
+  if (handlers.copyRelativePath) {
+    share.push({ id: "copy-relative-path", label: single ? "Copy relative path" : `Copy ${entries.length} relative paths` });
+  }
   groups.push(share);
 
   const change: RowAction[] = [];
@@ -199,6 +279,18 @@ export function rowActions(entries: readonly ActionEntry[], handlers: ActionHand
     groups.push([{ id: "delete", label: single ? "Delete…" : `Delete ${count(entries.length)}…`, danger: true, shortcut: "Del" }]);
   }
   return groups.filter((group) => group.length > 0);
+}
+
+/**
+ * An absolute path on the server: its browser root, joined with a `/`-separated
+ * path relative to it, in the server's own separator. `relPath === ""` names the
+ * root itself.
+ */
+export function absolutePath(root: string, separator: "/" | "\\", relPath: string): string {
+  const trimmedRoot = separator === "\\" ? root.replace(/\\+$/, "") : root.replace(/\/+$/, "");
+  if (relPath === "") return trimmedRoot;
+  const native = separator === "/" ? relPath : relPath.split("/").join(separator);
+  return `${trimmedRoot}${separator}${native}`;
 }
 
 /** The confirmation a deletion asks, naming what goes — a folder's content included. */

@@ -107,6 +107,70 @@ function captureWarnings(): { lines: string[]; restore: () => void } {
 }
 
 describe("EmbeddedRuntime startup binding", () => {
+  it("starts extensions after the snapshot attempt settles, even when publication fails", async () => {
+    let failSnapshot!: (error: Error) => void;
+    const snapshotReady = new Promise<void>((_resolve, reject) => { failSnapshot = reject; });
+    const lifecycle: string[] = [];
+    const session = {
+      agent: { prepareRequest: undefined },
+      subscribe: () => () => {},
+      bindExtensions: async () => { lifecycle.push("start"); },
+    };
+    const runtime = new EmbeddedRuntime({
+      session,
+      async switchSession() { return { cancelled: false }; },
+    } as never, "/nowhere");
+    runtime.subscribe((event) => {
+      if (event.type === "session_replaced") {
+        lifecycle.push("replacement");
+        event.deferBindingUntil?.(snapshotReady);
+      } else if (event.type === "extensions_bound") {
+        lifecycle.push("bound");
+      }
+    });
+    await runtime.switchSession("/saved.jsonl");
+    assert.deepEqual(lifecycle, ["replacement"]);
+    failSnapshot(new Error("snapshot render failed"));
+    await waitFor(() => lifecycle.includes("bound"), "extension completion after the failed snapshot");
+    assert.deepEqual(lifecycle, ["replacement", "start", "bound"]);
+  });
+
+  it("closes the previous extension UI when switching during startup", async () => {
+    let release!: () => void;
+    let staleAnswer: boolean | undefined;
+    const first = {
+      agent: { prepareRequest: undefined },
+      subscribe: () => () => {},
+      bindExtensions: async ({ uiContext }: {
+        uiContext: { confirm: (title: string, message: string) => Promise<boolean>; notify: (message: string) => void };
+      }) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        uiContext.notify("retired extension notification");
+        staleAnswer = await uiContext.confirm("retired extension question", "Do not show this");
+      },
+    };
+    const second = {
+      agent: { prepareRequest: undefined },
+      subscribe: () => () => {},
+      bindExtensions: async () => {},
+    };
+    let session: unknown = first;
+    const runtime = new EmbeddedRuntime({
+      get session() { return session; },
+      async switchSession() {
+        session = second;
+        return { cancelled: false };
+      },
+    } as never, "/nowhere");
+    const events: RuntimeEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+    await runtime.bind({ graceMs: 1 });
+    await runtime.switchSession("/saved.jsonl");
+    release();
+    await waitFor(() => staleAnswer === false, "the retired question to resolve with its default");
+    assert.deepEqual(events.map(({ type }) => type), ["dialogs_cancelled", "session_replaced", "extensions_bound"]);
+  });
+
   it("stops waiting on extensions that outlive the grace, and reports them when they land", async () => {
     let release: () => void = () => {};
     const session = {

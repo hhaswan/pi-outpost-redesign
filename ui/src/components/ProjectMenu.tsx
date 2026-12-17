@@ -225,17 +225,17 @@ export function ProjectMenu(props: ProjectMenuProps) {
                     </span>
                     {/* The path is what separates two projects with the same basename. A
                         side session sits under its project, whose path is already there. */}
-                    {!side && <span className="truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">{w.root}</span>}
+                    {!side && <span className="truncate font-mono text-xs text-zinc-600 dark:text-zinc-400">{w.root}</span>}
                   </span>
                 </button>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {w.needsAttention ? (
-                    <span className={`flex items-center gap-1 text-[11px] font-medium ${w.activity === "ready-for-review" ? "text-violet-700 dark:text-violet-400" : "text-amber-600 dark:text-amber-500"}`}>
+                    <span className={`flex items-center gap-1 text-xs font-medium ${w.activity === "ready-for-review" ? "text-violet-700 dark:text-violet-400" : "text-amber-600 dark:text-amber-500"}`}>
                       {w.activity === "ready-for-review" ? <ReviewGlyph className="h-3 w-3" /> : <AttentionGlyph className="h-3 w-3" />}
                       {LABELS[w.activity]}
                     </span>
                   ) : (
-                    <span className={`text-[11px] ${w.activity === "working" ? "text-blue-700 dark:text-blue-400" : "text-zinc-400 dark:text-zinc-500"}`}>
+                    <span className={`text-xs ${w.activity === "working" ? "text-blue-700 dark:text-blue-400" : "text-zinc-600 dark:text-zinc-400"}`}>
                       {LABELS[w.activity]}
                     </span>
                   )}

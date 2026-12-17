@@ -120,7 +120,7 @@ export function WorkPlanPanel({ plan, open, onToggle, onOpenWorkspace, requested
             <span className={`truncate ${task.status === "done" ? "text-zinc-500 line-through" : "text-zinc-800 dark:text-zinc-200"}`}>{task.title}</span>
           </li>)}
         </ul>
-        {plan.tasks.length > previewTasks.length && <div className="mt-1 text-[11px] text-zinc-500">+{plan.tasks.length - previewTasks.length} more</div>}
+        {plan.tasks.length > previewTasks.length && <div className="mt-1 text-xs text-zinc-500">+{plan.tasks.length - previewTasks.length} more</div>}
         </div>
       </div>
     </div>
@@ -129,7 +129,7 @@ export function WorkPlanPanel({ plan, open, onToggle, onOpenWorkspace, requested
   return (
     <aside aria-label="Work Plan" className={inSheet ? "flex h-full flex-col" : "absolute inset-y-0 right-0 z-10 flex w-full flex-col border-l border-zinc-200 bg-white/95 shadow-lg backdrop-blur md:w-[23rem] dark:border-zinc-800 dark:bg-zinc-950/95"}>
       <header className="border-b border-zinc-200 px-3 py-3 dark:border-zinc-800">
-        <div className="flex items-start justify-between gap-2"><div className="min-w-0">{!inSheet && <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Work Plan</div>}<h2 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{plan.title}</h2></div>{!inSheet && <button type="button" onClick={onToggle} className="inline-flex shrink-0 items-center justify-center rounded-full px-2 py-1 text-xs text-zinc-500 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:opacity-80 transition-opacity" aria-label="Close Work Plan">×</button>}</div>
+        <div className="flex items-start justify-between gap-2"><div className="min-w-0">{!inSheet && <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Work Plan</div>}<h2 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{plan.title}</h2></div>{!inSheet && <button type="button" onClick={onToggle} className="inline-flex shrink-0 items-center justify-center rounded-full px-2 py-1 text-xs text-zinc-500 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:opacity-80 transition-opacity" aria-label="Close Work Plan">×</button>}</div>
         <div className="mt-2 text-xs text-zinc-500">Progress: {done} / {plan.tasks.length}</div>
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800" aria-hidden><div className="h-full bg-emerald-500" style={{ width: `${plan.tasks.length === 0 ? 0 : (done / plan.tasks.length) * 100}%` }} /></div>
       </header>

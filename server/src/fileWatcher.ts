@@ -45,7 +45,7 @@ export const MAX_WATCHED_DIRECTORIES = 256;
  * with no starvation, and the client's reaction (re-list) is idempotent, so
  * collapsing a burst into one loses nothing.
  */
-export const DEFAULT_COALESCE_MS = 120;
+export const DEFAULT_COALESCE_MS = 500;
 
 export interface DirectoryWatcher {
   /**

@@ -273,7 +273,7 @@ describe("createDirectoryWatcher", () => {
 
   test("holds sane defaults", () => {
     assert.equal(MAX_WATCHED_DIRECTORIES, 256);
-    assert.equal(DEFAULT_COALESCE_MS, 120);
+    assert.equal(DEFAULT_COALESCE_MS, 500);
   });
 
   test("never keeps the process alive on its own", async () => {

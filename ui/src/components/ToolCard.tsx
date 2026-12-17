@@ -40,7 +40,7 @@ export function ToolCard({ item, dispatch = noopDispatch }: { item: ToolItem; di
 
   return (
     <div
-      className={`${open || images.length > 0 ? "rounded-2xl" : "w-max max-w-full rounded-full"} border text-xs ${
+      className={`${open || images.length > 0 ? "rounded-lg" : "w-max max-w-full rounded-full"} border text-xs ${
         item.isError
           ? "border-red-300 bg-red-50 dark:border-red-900/60 dark:bg-red-950/20"
           : "border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60"
@@ -66,15 +66,15 @@ export function ToolCard({ item, dispatch = noopDispatch }: { item: ToolItem; di
           if (event.detail > 0 && pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) return;
           setOpen(!open);
         }}
-        className="flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left"
+        className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-2 py-1 text-left"
       >
         <button
           type="button"
           aria-expanded={open}
           aria-label={callHtml ? item.toolName : undefined}
-          className="flex shrink-0 items-center gap-2"
+          className="flex min-h-6 shrink-0 items-center gap-2"
         >
-          <span className="text-xs text-zinc-400 dark:text-zinc-600">{open ? "▾" : "▸"}</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">{open ? "▾" : "▸"}</span>
           <span className={`h-2 w-2 shrink-0 rounded-full ${
             item.running ? "animate-pulse motion-reduce:animate-none bg-amber-400" : item.isError ? "bg-red-500" : "bg-emerald-500"
           }`} />
@@ -113,7 +113,7 @@ export function ToolCard({ item, dispatch = noopDispatch }: { item: ToolItem; di
               group="conversation"
               label={`Open image ${j + 1} returned by ${item.toolName}`}
               triggerClassName="inline-flex min-h-11 min-w-11 max-w-full items-center justify-center"
-              className="max-h-48 max-w-full rounded-xl object-contain"
+              className="max-h-48 max-w-full rounded-md object-contain"
             />
           ))}
         </div>
@@ -135,7 +135,7 @@ export function ToolCard({ item, dispatch = noopDispatch }: { item: ToolItem; di
               <button
                 type="button"
                 onClick={() => setShowRaw(!showRaw)}
-                className="text-xs text-zinc-400 hover:text-zinc-600 dark:text-zinc-600 dark:hover:text-zinc-400"
+                className="inline-flex min-h-6 items-center text-xs text-zinc-600 hover:text-zinc-600 dark:text-zinc-400 dark:hover:text-zinc-400"
               >
                 {showRaw ? "hide raw output" : "raw output"}
               </button>

@@ -491,7 +491,9 @@ describe("ToolCard — images a tool returned", () => {
     const first = screen.getByRole("button", { name: "Open image 1 returned by read" });
     expect(screen.getByRole("button", { name: "Open image 2 returned by read" })).toBeInTheDocument();
     expect(first.querySelector("img")).toHaveAttribute("src", "data:image/png;base64,AAAA");
-    expect(first.querySelector("img")).toHaveClass("max-h-48", "rounded-xl");
+    // rounded-md, not rounded-xl: an image inside the card sits one radius step
+    // below its rounded-lg container (design tokens, D1).
+    expect(first.querySelector("img")).toHaveClass("max-h-48", "rounded-md");
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(first);
     const dialog = screen.getByRole("dialog");

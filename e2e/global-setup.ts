@@ -452,7 +452,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   // A fourth real app server drives the Work Plan lifecycle. Its RPC child is
   // scripted because browser CI is offline, but it emits the same tool events
   // and writes the same per-session sidecars as the real work_plan extension.
-  const planRoot = await makeWorkspace({ "readme.md": "# work plan\n" });
+  const planRoot = await realpath(await makeWorkspace({ "readme.md": "# work plan\n" }));
   const planSessionDir = path.join(planRoot, ".pi-agent", "sessions");
   await mkdir(planSessionDir, { recursive: true });
   const sourceSession = path.join(planSessionDir, "2026-08-23T00-00-00-000Z_source.jsonl");
@@ -465,10 +465,18 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     type: "message",
     message: { role: "user", content: [{ type: "text", text: "Ship the release" }], timestamp: 1 },
   };
+  const sessionInfo = (id: string, name: string) =>
+    ({ type: "session_info", id: `${id}-name`, parentId: "user-1", timestamp: "2026-08-23T00:00:02.000Z", name });
   const sessionText = (id: string, name: string) =>
     `${JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-08-23T00:00:00.000Z", cwd: planRoot })}\n` +
     `${JSON.stringify(entry)}\n` +
-    `${JSON.stringify({ type: "session_info", id: `${id}-name`, parentId: "user-1", timestamp: "2026-08-23T00:00:02.000Z", name })}\n`;
+    `${JSON.stringify(sessionInfo(id, name))}\n`;
+  // `get_entries` answers every entry the file holds, as Pi does. Answering fewer
+  // makes the file look longer than the session, and the shared-session sweep then
+  // reloads it every two seconds — a `session_replaced` that closes whatever the
+  // page had open, in the middle of a test.
+  const sourceEntries = [entry, sessionInfo("source", "Release source")];
+  const otherEntries = [entry, sessionInfo("other", "Other work")];
   await writeFile(sourceSession, sessionText("source", "Release source"));
   await writeFile(otherSession, sessionText("other", "Other work"));
 
@@ -508,9 +516,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const planFakeConfig = path.join(planRoot, "fake-rpc.json");
   await writeFile(planFakeConfig, JSON.stringify({
     state: { sessionId: "source", sessionFile: sourceSession },
-    entries: [entry],
+    messages: [entry.message],
+    entries: sourceEntries,
     tree: [{ entry, children: [] }],
     leafId: "user-1",
+    switchSessions: {
+      [otherSession]: { data: { cancelled: false }, replacement: { state: { sessionId: "other", sessionFile: otherSession }, entries: otherEntries, tree: [{ entry, children: [] }], leafId: "user-1" } },
+      [sourceSession]: { data: { cancelled: false }, replacement: { state: { sessionId: "source", sessionFile: sourceSession }, entries: sourceEntries, tree: [{ entry, children: [] }], leafId: "user-1" } },
+    },
     commands_: {
       prompt: [
         {
@@ -529,10 +542,6 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           after: [toolEnd(forkSession, sourcePlan("in_progress"), "fork-update"), { type: "agent_settled" }],
         },
       ],
-      switch_session: [
-        { data: { cancelled: false }, replacement: { state: { sessionId: "other", sessionFile: otherSession }, entries: [entry], tree: [{ entry, children: [] }], leafId: "user-1" } },
-        { data: { cancelled: false }, replacement: { state: { sessionId: "source", sessionFile: sourceSession }, entries: [entry], tree: [{ entry, children: [] }], leafId: "user-1" } },
-      ],
       fork: {
         data: { cancelled: false, text: "Ship the release" },
         replacement: { state: { sessionId: "fork", sessionFile: forkSession }, entries: [entry], tree: [{ entry, children: [] }], leafId: "user-1" },
@@ -547,6 +556,23 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     },
     { env: { ...onlyOneFakeProvider(), FAKE_PI_RPC_CONFIG: planFakeConfig } },
   );
+
+  const mobilePlanRoot = await makeWorkspace();
+  const mobileSessionDir = path.join(mobilePlanRoot, ".pi-agent", "sessions");
+  const mobilePlanSession = path.join(mobileSessionDir, "2026-08-23T00-00-00-000Z_mobile-plan.jsonl");
+  const mobilePlanConfig = path.join(mobilePlanRoot, "fake-rpc.json");
+  await mkdir(mobileSessionDir, { recursive: true });
+  await writeFile(mobilePlanSession, `${JSON.stringify({ type: "session", version: 3, id: "mobile-plan", timestamp: entry.timestamp, cwd: mobilePlanRoot })}\n${JSON.stringify(entry)}\n`);
+  await writeFile(`${mobilePlanSession}.work-plan.json`, JSON.stringify(sourcePlan("in_progress")));
+  await writeFile(mobilePlanConfig, JSON.stringify({
+    state: { sessionId: "mobile-plan", sessionFile: mobilePlanSession },
+    messages: [entry.message],
+    entries: [entry],
+  }));
+  const mobilePlan = await startServer(mobilePlanRoot, {
+    agentRuntime: { mode: "rpc", executable: process.execPath, args: [path.join(REPO, "server/test/fixtures/fake-pi-rpc.mjs")], startupTimeoutMs: 20_000 },
+    sandbox: undefined,
+  }, { env: { ...onlyOneFakeProvider(), FAKE_PI_RPC_CONFIG: mobilePlanConfig } });
 
   // A fifth real app server, for the extension toast stack over that same Work
   // Plan. Its own server because its `notify` fires on every prompt: sharing the
@@ -567,7 +593,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const notifyFakeConfig = path.join(notifyRoot, "fake-rpc.json");
   await writeFile(notifyFakeConfig, JSON.stringify({
     state: { sessionId: "notify", sessionFile: notifySession },
-    entries: [entry],
+    entries: [entry, sessionInfo("notify", "Formatted work")],
     tree: [{ entry, children: [] }],
     leafId: "user-1",
     // One script for every prompt, not a list: the spec sends more than one and
@@ -831,6 +857,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.PI_E2E_DRAWIO_CHAT_URL = drawioChat.base;
   process.env.PI_E2E_DRAWIO_CHAT_ROOT = drawioChatRoot;
   process.env.PI_E2E_PLANS_URL = plans.base;
+  process.env.PI_E2E_MOBILE_PLAN_URL = mobilePlan.base;
   process.env.PI_E2E_NOTIFY_URL = notifications.base;
   process.env.PI_E2E_PROGRESS_URL = progress.base;
   process.env.PI_E2E_THINKING_URL = thinking.base;
@@ -868,6 +895,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await progress.stop();
     await notifications.stop();
     await plans.stop();
+    await mobilePlan.stop();
     await diagrams.stop();
     await drawioChat.stop();
     await guarded.stop();

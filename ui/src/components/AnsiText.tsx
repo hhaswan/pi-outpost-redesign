@@ -1,4 +1,5 @@
 import { parseAnsi } from "../util/ansi";
+import { parseQuotaBar } from "../util/quotaBar";
 
 /**
  * Extension text with its terminal styling honoured.
@@ -36,3 +37,31 @@ export function AnsiText({ text, buttonLinks = false }: { text: string; buttonLi
 
 const ANSI_BUTTON_LINK =
   "my-1 inline-flex min-h-11 items-center rounded-full bg-zinc-900 px-4 py-2 font-sans text-sm font-medium text-zinc-100 no-underline transition-opacity hover:opacity-80 dark:bg-zinc-100 dark:text-zinc-900";
+
+/**
+ * Extension text as AnsiText, except a line that is a block-glyph quota meter
+ * (see parseQuotaBar) renders as a real progress bar with a text label instead
+ * of the glyphs: a screen reader gets a percent, and the fill reads above 4.5:1
+ * instead of the glyphs' own washed-out tone.
+ */
+export function StatusText({ text }: { text: string }) {
+  const bar = parseQuotaBar(text);
+  if (!bar) return <AnsiText text={text} />;
+  const label = bar.before && bar.after ? `${bar.before} - ${bar.after}` : bar.before || bar.after || `${bar.percent}%`;
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
+      {bar.before && <span>{bar.before}</span>}
+      <span
+        role="progressbar"
+        aria-valuenow={bar.percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+        className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700"
+      >
+        <span className="block h-full rounded-full bg-emerald-600 dark:bg-emerald-500" style={{ width: `${bar.percent}%` }} />
+      </span>
+      {bar.after && <span>{bar.after}</span>}
+    </span>
+  );
+}

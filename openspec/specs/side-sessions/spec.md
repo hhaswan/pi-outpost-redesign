@@ -64,6 +64,13 @@ A conversation SHALL be live in at most one session of a project at a time. Open
 - **THEN** the request is refused with an error naming the main session
 - **AND** both sessions keep their conversations
 
+#### Scenario: SelectingAHeldConversationNavigatesToItsWriter
+
+- **GIVEN** a saved conversation is already live in the project's main or side session
+- **WHEN** a user selects that conversation in Project > Session
+- **THEN** only the selecting tab navigates to the session holding it, without replacing either conversation
+- **AND** an in-flight file claim alone does not identify a session ready to display
+
 #### Scenario: TheListShowsWhereAConversationIsLive
 - **GIVEN** a side session showing conversation B
 - **WHEN** the project's main session lists its sessions

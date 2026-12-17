@@ -10,7 +10,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createSubagentActivityExtension, getSubagentActivity } from "./subagentActivity.ts";
 import { abortCli, findCliOwner, followCliEvents, manageCliBridge, isCliSessionClaimed, routeToCli } from "./cliBridge.ts";
 import type { CliBridgeEvent, CliBridgeRegistration } from "../../shared/src/cliBridge.ts";
-import { cliSessionDirectory, externalCliHistory, forgetCliHistory, searchCliHistory } from "./externalCliHistory.ts";
+import { cachedCliHistory, cliSessionDirectory, externalCliHistory, forgetCliHistory, listCliHistory, searchCliHistory } from "./externalCliHistory.ts";
 import { manageMcp } from "./mcpManagement.ts";
 import { manageSubagents } from "./subagentFiles.ts";
 import fs from "node:fs/promises";
@@ -89,7 +89,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { runCliProviderLogin, runCliProviderLogout, type CliAccountRuntime } from "./cliAccounts.ts";
 import { CliError, helpText, parseCli, readSecret, runInit } from "./cli.ts";
-import { readFileSafely } from "./readFileSafely.ts";
+import { openFileSafely, readFileSafely } from "./readFileSafely.ts";
 import { createBtwExtension } from "./btwExtension.ts";
 import { COMMAND_NOT_AVAILABLE, offeredCommands, refusesPrompt, type CommandPolicy } from "./commandPolicy.ts";
 import { bindFailureMessage, holdConsoleIfOwned } from "./startupFailure.ts";
@@ -115,7 +115,7 @@ import { readPrompt, runPrintTurn } from "./printMode.ts";
 import { checkRunner, type RunnerCheck } from "./terminalSandbox.ts";
 import { isPowerShell } from "./confinedBash.ts";
 import { browsableUrl, openBrowser, shouldOpenBrowser } from "./openBrowser.ts";
-import { certificateDaysLeft, certificateHosts, installPlainHttpRedirect, listenerTls, readPublicCa, type PublicCa } from "./serverTransport.ts";
+import { appendVary, certificateDaysLeft, certificateHosts, installPlainHttpRedirect, listenerTls, readPublicCa, type PublicCa } from "./serverTransport.ts";
 import { readSessionCookie, sessionCookie, SessionStore } from "./authSessions.ts";
 import { newToken, rotationRefusal, runAuthCommand, sessionStoreFile } from "./authCommands.ts";
 import { caPage, mobileconfig } from "./localCa.ts";
@@ -293,7 +293,7 @@ import { seaExtensionFactories } from "./sea-extensions.ts";
 // Generated at build time (cli/scripts/build.mjs, server/scripts/build-sea.mjs).
 // Empty map in dev — see the comment at the static-serving block below.
 import { EMBEDDED_WEB } from "./embedded-web.ts";
-import { cacheControlFor } from "./webAssetCache.ts";
+import { embeddedWebResponder } from "./embeddedWebResponse.ts";
 import { recordRunningVersion } from "./changelog.ts";
 
 // Replaced at bundle time; `typeof` on an undeclared name is safe, so a source run says "dev".
@@ -898,7 +898,7 @@ const workspace = await Workspace.create({
   onDocumentsWritten: publishWrittenDocuments(() => workspace),
   onDirectoryChanged: (relPath) => {
     workspace.noteDirectoryChange();
-    broadcast(workspace, { type: "directory_changed", path: relPath });
+    sendDirectoryChange(workspace, relPath);
   },
   onGitChanged: (repo) => broadcast(workspace, { type: "git_changed", repo }),
   onRepositoriesChanged: () =>
@@ -971,6 +971,7 @@ const WS_CLOSE_UNAUTHORIZED = 4401;
 const sessionStore = config.token !== undefined ? new SessionStore(sessionStoreFile()) : undefined;
 /** Open sockets that a session cookie authenticated, so revocation and expiry can close them. */
 const sessionSockets = new Map<WebSocket, string>();
+const authenticatedSockets = new WeakSet<WebSocket>();
 
 /** Close, with 4401, every socket whose session was revoked or has expired. */
 function closeRevokedSockets(): void {
@@ -1067,21 +1068,6 @@ const PREFLIGHT_MAX_AGE_SECONDS = 60;
  * is configured for. Every response still declares the Origin cache dimension,
  * including requests that omit Origin entirely.
  */
-function appendVary(reply: FastifyReply, field: string): void {
-  const current = reply.getHeader("Vary");
-  const fields: string[] = [];
-  for (const value of current === undefined ? [] : Array.isArray(current) ? current : [current]) {
-    fields.push(
-      ...String(value)
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean),
-    );
-  }
-  if (fields.includes("*") || fields.some((part) => part.toLowerCase() === field.toLowerCase())) return;
-  reply.header("Vary", [...fields, field].join(", "));
-}
-
 function applyCors(req: FastifyRequest, reply: FastifyReply): boolean {
   // Absence, refusal and acceptance are three Origin-dependent variants. If a
   // cache stored the no-Origin response without Vary, it could later reuse it
@@ -1187,6 +1173,7 @@ app.get("/ws", { websocket: true }, (socket, req) => {
     socket.close(WS_CLOSE_UNAUTHORIZED, "unauthorized");
     return;
   }
+  if (caller.via !== "open") authenticatedSockets.add(socket);
   if (caller.via === "session") {
     sessionSockets.set(socket, caller.id);
     socket.on("close", () => sessionSockets.delete(socket));
@@ -1433,6 +1420,15 @@ function rawFileWorkspace(named: string | undefined): Workspace | undefined {
   return named === undefined ? workspace : workspaces.get(named);
 }
 
+// Only explicitly absolute names may select an external root. Relative paths
+// and absolute names inside the workspace keep their normal confinement.
+function externalReadRoot(target: Workspace, name: string, authenticated: boolean): string | undefined {
+  if (!path.isAbsolute(name) || isWithin(target.browserRoot, path.resolve(name))) return undefined;
+  const grant = authenticated && config.externalFileRoots?.[target.root]?.find((root) => isWithin(root, path.resolve(name)));
+  if (!grant) throw new FileBrowserError("outside-root", "File is outside the browser root");
+  return grant;
+}
+
 // Raw bytes for workspace files referenced in assistant messages (inline
 // images). `<img>` sends the session cookie; a URL token is refused.
 app.get("/files/raw", async (req, reply) => {
@@ -1489,14 +1485,24 @@ app.get("/files/download", async (req, reply) => {
     console.warn("[server] rejected /files/download request with foreign host");
     return reply.code(403).send({ error: "forbidden" });
   }
-  if (!requireAuth(req, reply, "/files/download")) return reply;
+  const caller = requireAuth(req, reply, "/files/download");
+  if (!caller) return reply;
   const paths = (Array.isArray(query.path) ? query.path : [query.path]).filter((value): value is string => typeof value === "string");
   if (paths.length === 0) return reply.code(400).send({ error: "missing path" });
   const target = rawFileWorkspace(typeof query.workspace === "string" ? query.workspace : undefined);
   if (!target) return reply.code(404).send({ error: "not-found" });
   let download;
   try {
-    download = await prepareDownload(target.browserRoot, paths);
+    const roots = paths.map((name) => externalReadRoot(target, name, caller.via !== "open"));
+    if (roots.some(Boolean)) {
+      if (paths.length !== 1) throw new FileBrowserError("outside-root", "External files cannot be archived");
+      const resolved = await resolveConfined(roots[0]!, paths[0]);
+      const opened = await openFileSafely(resolved);
+      if (opened.kind !== "ok") throw new FileBrowserError("not-found", "External file is not available");
+      download = { kind: "file" as const, name: path.basename(paths[0]), size: opened.stat.size, open: () => opened.input.createReadStream() };
+    } else {
+      download = await prepareDownload(target.browserRoot, paths);
+    }
   } catch (error) {
     if (error instanceof FileBrowserError) {
       const status = error.reason === "too-large" ? 413 : error.reason === "outside-root" ? 403 : 404;
@@ -1608,20 +1614,11 @@ for (const candidate of webDistCandidates) {
 // builds that don't embed it.
 /** Answers with the app's index.html, from whichever source serves the UI. */
 let sendIndex: ((reply: FastifyReply) => unknown) | undefined;
-if (EMBEDDED_WEB && Object.keys(EMBEDDED_WEB).length > 0) {
-  const serveAsset = (reply: any, url: string) => {
-    const asset = EMBEDDED_WEB[url];
-    if (!asset) {
-      reply.code(404);
-      return reply.send("Not found");
-    }
-    reply.header("Content-Type", asset.type);
-    reply.header("Cache-Control", cacheControlFor(url));
-    reply.send(Buffer.from(asset.b64, "base64"));
-  };
+if (!process.env.PI_OUTPOST_WEB_DIST && EMBEDDED_WEB && Object.keys(EMBEDDED_WEB).length > 0) {
+  const serveAsset = embeddedWebResponder(EMBEDDED_WEB);
   sendIndex = (reply) => serveAsset(reply, "/index.html");
-  app.get("/*", async (req: any, reply: any) => {
-    const url = (req.params["*"] as string) || "";
+  app.get<{ Params: { "*": string } }>("/*", async (req, reply) => {
+    const url = req.params["*"] || "";
     if (url === "" || url.endsWith("/")) {
       return serveAsset(reply, "/index.html");
     }
@@ -2334,7 +2331,7 @@ for (const root of config.openProjects) {
       onDocumentsWritten: publishWrittenDocuments(() => restored),
       onDirectoryChanged: (relPath) => {
         restored.noteDirectoryChange();
-        broadcast(restored, { type: "directory_changed", path: relPath });
+        sendDirectoryChange(restored, relPath);
       },
       onGitChanged: (repo) => broadcast(restored, { type: "git_changed", repo }),
       onRepositoriesChanged: () =>
@@ -2556,8 +2553,8 @@ function queueWorkPlanSessionSync(workspace: Workspace, after?: Promise<unknown>
     // A new session starts from the default model again; a resumed one from its own.
     await keepToAllowedModel(workspace);
     broadcast(workspace, { type: "session_replaced", ...snapshot(workspace) });
-    // The new session binds before this snapshot goes out, and its extensions may already
-    // have asked something in `session_start` — a question the snapshot just wiped from
+    // The new session's extensions may already have asked something in `session_start`
+    // — a question the snapshot just wiped from
     // every client while the binding, and any prompt held for it, waits on the answer.
     for (const request of workspace.pendingDialogs.values()) broadcast(workspace, request);
     if (inherited) broadcast(workspace, { type: "work_plan_changed", workPlan: plan });
@@ -2878,7 +2875,11 @@ function bindClient(socket: WebSocket, target: Workspace, kind: "hello" | "works
     return;
   }
   // A content search started under the project being left has no one to answer any more.
-  if (clients.get(socket) !== target) abortContentSearch(socket);
+  if (clients.get(socket) !== target) {
+    abortContentSearch(socket);
+    sessionListRequests.delete(socket);
+    directorySubscriptions.get(socket)?.paths.clear();
+  }
   clients.set(socket, target);
   send(socket, { type: kind, ...snapshot(target) });
   // While its agent starts there are no dialogs and no warnings yet: they come with workspace_switched.
@@ -3017,6 +3018,8 @@ function projectFields(workspace: Workspace) {
     // Absent means "settings", so a client that predates the setting sees what it saw before.
     ...(config.embed.workspaceControls !== "settings" ? { embedWorkspaceControls: config.embed.workspaceControls } : {}),
     writableRoot: workspace.writableRoot,
+    root: workspace.browserRoot,
+    pathSeparator: path.sep,
     // Not merely "a repository was found on disk": one git will actually read.
     gitAvailable: workspace.repos.length > 0 && workspace.gitUnavailable === undefined,
     ...(config.docx.template !== undefined ? { docxTemplate: path.basename(config.docx.template) } : {}),
@@ -3165,6 +3168,9 @@ function snapshot(workspace: Workspace): SessionSnapshot {
  * client bound elsewhere is the failure this map exists to make unstatable.
  */
 const clients = new Map<WebSocket, Workspace>();
+/** Only sockets that have opted in are present, including those with no paths. */
+const directorySubscriptions = new WeakMap<WebSocket, { watcher: Workspace["fileWatcher"]; paths: Set<string> }>();
+const MAX_DIRECTORY_SUBSCRIPTIONS = 256;
 const terminalManager = new TerminalManager({ PI_CODING_AGENT_DIR: LAUNCH_PI_CODING_AGENT_DIR });
 
 /**
@@ -3340,6 +3346,18 @@ function broadcast(workspace: Workspace, message: ServerMessage): void {
   const sockets: WebSocket[] = [];
   for (const [socket, bound] of clients) if (bound === workspace) sockets.push(socket);
   sendToSockets(sockets, message);
+}
+
+function sendDirectoryChange(workspace: Workspace, relPath: string): void {
+  const sockets: WebSocket[] = [];
+  for (const [socket, bound] of clients) {
+    if (bound !== workspace) continue;
+    const subscription = directorySubscriptions.get(socket);
+    if (!subscription || (subscription.watcher === workspace.fileWatcher && subscription.paths.has(relPath))) {
+      sockets.push(socket);
+    }
+  }
+  if (sockets.length > 0) sendToSockets(sockets, { type: "directory_changed", path: relPath });
 }
 
 /**
@@ -3669,11 +3687,16 @@ function onRuntimeEvent(workspace: Workspace, event: RuntimeEvent): void {
         const sync = queueWorkPlanSessionSync(workspace, refreshed).then(() => refreshed);
         resourceReloadSyncs.set(workspace.id, sync);
         void sync.catch(reportError);
+      } else if (event.deferBindingUntil) {
+        // A conversation switch can display its transcript before inventory discovery.
+        // The extension completion event refreshes the inventory for the new runner.
+        void queueWorkPlanSessionSync(workspace);
       } else {
         const refreshed = refreshResourceInventory(workspace);
         void refreshed.catch(reportError);
         void queueWorkPlanSessionSync(workspace, refreshed);
       }
+      event.deferBindingUntil?.(workspace.workPlanSync);
       break;
     case "dialogs_cancelled":
       // The replaced session's questions were cancelled; only the new session's remain.
@@ -3684,19 +3707,19 @@ function onRuntimeEvent(workspace: Workspace, event: RuntimeEvent): void {
       break;
     case "extensions_bound": {
       const state = workspace.agent.snapshot();
-      // The startup banner named the skills that existed when it printed. Say what
-      // the wait cost, and name them again only when the binding actually added some.
       console.log(`[pi] extensions bound after ${(event.elapsedMs / 1000).toFixed(1)}s`);
       const skills = state.commands.filter((command) => command.source === "skill").map((command) => command.name);
       if (skills.length > 0) console.log(`[pi] skills: ${skills.join(", ")}`);
-      // Renderers can come from an extension that only registered them now.
       refreshExtensionRender(workspace);
-      // Commands and tools only. A snapshot would be the easy way to say "things
-      // changed" and the wrong one: clients treat it as a session change and close
-      // the file the user opened while waiting.
-      broadcast(workspace, { type: "extensions_bound", commands: offeredCommands(state.commands, commandPolicy()), ...(state.tools ? { tools: state.tools } : {}) });
-      // Skills an extension contributed are inventory too, and the panel showing
-      // them has its own message. Nothing else here waits on it.
+      // A replacement snapshot here would close a file the user opened while waiting.
+      if (event.sessionSwitch) console.log("[pi] session switch timings", { ...event.sessionSwitch, bindExtensionsMs: event.elapsedMs });
+      broadcast(workspace, {
+        type: "extensions_bound",
+        commands: offeredCommands(state.commands, commandPolicy()),
+        ...(state.tools ? { tools: state.tools } : {}),
+        elapsedMs: event.elapsedMs,
+        ...(event.sessionSwitch ? { sessionSwitch: event.sessionSwitch } : {}),
+      });
       void refreshResourceInventory(workspace)
         .then((inventory) => broadcast(workspace, { type: "agent_resource_inventory", inventory }))
         .catch(reportError);
@@ -4289,7 +4312,7 @@ async function handleOpenProject(socket: WebSocket, rawRoot: string): Promise<vo
       onDocumentsWritten: publishWrittenDocuments(() => opened),
       onDirectoryChanged: (relPath) => {
         opened.noteDirectoryChange();
-        broadcast(opened, { type: "directory_changed", path: relPath });
+        sendDirectoryChange(opened, relPath);
       },
       onGitChanged: (repo) => broadcast(opened, { type: "git_changed", repo }),
       onRepositoriesChanged: () =>
@@ -4451,7 +4474,7 @@ async function createSideSession(socket: WebSocket, project: Workspace, modelFro
         onDocumentsWritten: publishWrittenDocuments(() => side),
         onDirectoryChanged: (relPath) => {
           side.noteDirectoryChange();
-          broadcast(side, { type: "directory_changed", path: relPath });
+          sendDirectoryChange(side, relPath);
         },
         onGitChanged: (repo) => broadcast(side, { type: "git_changed", repo }),
         onRepositoriesChanged: () =>
@@ -4572,16 +4595,35 @@ async function handleNewSession(workspace: Workspace, socket: WebSocket): Promis
   await replaceSession(workspace, socket, () => workspace.agent.newSession());
 }
 
-async function handleSwitchSession(workspace: Workspace, socket: WebSocket, wanted: string): Promise<void> {
+async function handleSwitchSession(workspace: Workspace, socket: WebSocket, wanted: string, followHolder: boolean): Promise<void> {
   const current = workspace.agent.snapshot().sessionFile;
   const sameFile = current !== undefined && path.resolve(current) === path.resolve(wanted);
+  const holder = liveElsewhere(workspace, wanted);
+  if (followHolder && (holder || sameFile)) {
+    // A menu pick navigates; a restore still asks for replacement in its exact workspace.
+    const target = holder ?? workspace;
+    const stillWanted = askToBind(socket);
+    const known = await isKnownSessionPath(workspace, wanted);
+    if (!stillWanted() || clients.get(socket) !== workspace) return;
+    if (!known) {
+      send(socket, { type: "error", message: "Unknown session" });
+    } else if (target.root !== workspace.root || (config.workspaceLock && target !== workspace)
+      || workspaces.get(target.id) !== target || !target.started || target.replacingSession
+      || !sameSessionFile(target.agent.snapshot().sessionFile, wanted)) {
+      // liveElsewhere includes in-flight claims; never show the holder's previous transcript.
+      send(socket, { type: "error", message: "The conversation is changing. Select it again when ready." });
+    } else {
+      bindClient(socket, target, "workspace_switched");
+    }
+    return;
+  }
   if (sameFile && conversationBusy(workspace)) {
     // Reopening it in place would abort the running work, and a side cannot hold the same file.
     send(socket, { type: "error", message: "This conversation is already open here, and the agent is working in it" });
     return;
   }
   // A file another session holds is refused by switchSession — not worth building a side for.
-  const inPlace = sameFile || liveElsewhere(workspace, wanted) !== undefined;
+  const inPlace = sameFile || holder !== undefined;
   if (!inPlace) {
     const apart = await changeConversationApart(workspace, socket, async (side) => {
       await switchSession(side, socket, wanted);
@@ -5642,6 +5684,7 @@ async function deleteSession(workspace: Workspace, socket: WebSocket, path: stri
 }
 
 async function switchSession(workspace: Workspace, socket: WebSocket, path: string): Promise<void> {
+  const startedAt = performance.now();
   if (!(await isKnownSessionPath(workspace, path))) {
     send(socket, { type: "error", message: "Unknown session" });
     return;
@@ -5655,9 +5698,14 @@ async function switchSession(workspace: Workspace, socket: WebSocket, path: stri
   // Claimed in the same tick as the check: two tabs opening one file at once must not both pass it.
   const key = resolvedFile(path);
   opening.set(key, workspace);
+  const validatedAt = performance.now();
   try {
     await replaceSession(workspace, socket, () => workspace.agent.switchSession(path));
   } finally {
+    console.log("[pi] session switch request timings", {
+      validateSessionMs: Math.round(validatedAt - startedAt),
+      replaceSessionMs: Math.round(performance.now() - validatedAt),
+    });
     if (opening.get(key) === workspace) opening.delete(key);
   }
 }
@@ -5669,6 +5717,7 @@ function resolvedFile(file: string): string {
 }
 
 const SESSION_LIST_LIMIT = 50;
+const INDEXED_SESSION_PAGE_SIZE = 20;
 /**
  * `SessionManager.list` reads every session file, transcripts included — and the
  * session search fires one per (debounced) keystroke. Reuse the scan for a moment:
@@ -5680,14 +5729,14 @@ const SESSION_SCAN_TTL_MS = 1000;
  * project B's listing with project A's sessions — their paths, their names and
  * their search snippets — for as long as the entry stays warm.
  */
-const sessionScans = new Map<string, { at: number; sessions: SessionInfo[] }>();
+const sessionScans = new Map<string, { at: number; result: Promise<SessionInfo[]> }>();
 
 async function scanSessions(workspace: Workspace, fresh = false): Promise<SessionInfo[]> {
   const cached = sessionScans.get(workspace.root);
-  if (!fresh && cached && Date.now() - cached.at < SESSION_SCAN_TTL_MS) return cached.sessions;
-  const sessions = await SessionManager.list(workspace.settings.cwd, SESSION_DIR);
-  sessionScans.set(workspace.root, { at: Date.now(), sessions });
-  return sessions;
+  if (!fresh && cached && Date.now() - cached.at < SESSION_SCAN_TTL_MS) return cached.result;
+  const scan = { at: Infinity, result: SessionManager.list(workspace.settings.cwd, SESSION_DIR) };
+  sessionScans.set(workspace.root, scan);
+  return scan.result.finally(() => { scan.at = Date.now(); });
 }
 
 /** Anything that writes to a session file (rename, title, delete) must drop the scan. */
@@ -5696,19 +5745,31 @@ function invalidateSessionScan(workspace: Workspace): void {
   forgetCliHistory(AGENT_DIR, workspace.settings.cwd);
 }
 
-async function sessionList(workspace: Workspace): Promise<SessionSummary[]> {
-  const sessions = await scanSessions(workspace);
-  const managed = sessions.map((info) => toSummary(info));
-  // The project's Pi CLI directory, where new web sessions are written too; read bounded, not transcript by transcript.
-  const external = await externalCliHistory(AGENT_DIR, workspace.settings.cwd);
+function compareSessions(a: SessionSummary, b: SessionSummary): number {
+  return b.modified.localeCompare(a.modified) || a.path.localeCompare(b.path);
+}
+
+async function indexedSessions(workspace: Workspace): Promise<SessionSummary[]> {
+  // Without a separate flat store, SessionManager.list reads the CLI transcripts.
+  if (!SESSION_DIR) return [];
+  return (await scanSessions(workspace)).map(info => toSummary(info)).sort(compareSessions);
+}
+
+function markLiveSessions(workspace: Workspace, summaries: SessionSummary[]): SessionSummary[] {
+  return summaries.map(summary => {
+    const holder = liveElsewhere(workspace, summary.path);
+    return holder ? { ...summary, liveIn: workspaceTitle(holder) } : summary;
+  });
+}
+
+async function sessionList(workspace: Workspace, managed?: SessionSummary[], limit = SESSION_LIST_LIMIT): Promise<SessionSummary[]> {
+  managed ??= await indexedSessions(workspace);
+  const indexedPaths = new Set(managed.map(info => resolvedFile(info.path)));
+  const indexedIds = new Set(managed.map(info => info.id));
+  const external = await listCliHistory(AGENT_DIR, workspace.settings.cwd, limit,
+    info => !indexedPaths.has(resolvedFile(info.path)) && !indexedIds.has(info.id));
   // Keep independent bounds: one busy directory must not push the other's sessions out of the menu.
-  return [...managed.sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, SESSION_LIST_LIMIT),
-    ...external.filter((info) => !sessions.some((managed) => managed.path === info.path)).slice(0, SESSION_LIST_LIMIT)]
-    .sort((a, b) => b.modified.localeCompare(a.modified))
-    .map((summary) => {
-      const holder = liveElsewhere(workspace, summary.path);
-      return holder ? { ...summary, liveIn: workspaceTitle(holder) } : summary;
-    });
+  return markLiveSessions(workspace, [...managed.slice(0, limit), ...external].sort(compareSessions));
 }
 
 /**
@@ -5739,7 +5800,14 @@ function liveElsewhere(workspace: Workspace, candidate: string): Workspace | und
 async function refreshSideLabels(root: string): Promise<void> {
   const sides = workspaces.sessionsOf(root).filter((open) => open.isSide && open.started);
   if (sides.length === 0) return;
-  const saved = [...(await scanSessions(sides[0])), ...(await externalCliHistory(AGENT_DIR, sides[0].settings.cwd))];
+  const indexed = await indexedSessions(sides[0]);
+  const needed = new Set(sides.flatMap(side => {
+    const file = side.agent.snapshot().sessionFile;
+    return file ? [resolvedFile(file)] : [];
+  }));
+  for (const session of indexed) needed.delete(resolvedFile(session.path));
+  const cli = await listCliHistory(AGENT_DIR, sides[0].settings.cwd, needed.size, info => needed.has(resolvedFile(info.path)));
+  const saved = [...indexed, ...cli];
   let changed = false;
   for (const side of sides) {
     const live = side.agent.snapshot().sessionFile;
@@ -5757,18 +5825,55 @@ async function refreshSideLabels(root: string): Promise<void> {
  * screen. Read from each project's session stores only: a stopped project is not
  * started to be listed. Side sessions share their project's store, so main sessions suffice.
  */
-async function recentSessions(): Promise<RecentSession[]> {
-  const perProject = await Promise.all([...workspaces.projects()].map(async (project) =>
-    (await sessionList(project)).map((summary): RecentSession => {
+function recentSessionRows(perProject: { project: Workspace; sessions: SessionSummary[] }[]): RecentSession[] {
+  return perProject.flatMap(({ project, sessions }) =>
+    sessions.map((summary): RecentSession => {
       const holder = workspaces.sessionsOf(project.root).find((open) => open.started && sameSessionFile(open.agent.snapshot().sessionFile, summary.path));
       return { ...summary, root: project.root, projectName: path.basename(project.root), ...(holder ? { workspaceId: holder.id, activity: workspaceActivity(holder) } : {}) };
-    })));
-  return perProject.flat().sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, RECENT_SESSION_LIMIT);
+    })).sort(compareSessions).slice(0, RECENT_SESSION_LIMIT);
 }
 
-async function listSessions(workspace: Workspace, socket: WebSocket): Promise<void> {
-  const sessions = await sessionList(workspace);
-  if (clients.get(socket) === workspace) send(socket, { type: "sessions", sessions });
+const recentSessionRequests = new WeakMap<WebSocket, object>();
+const sessionListRequests = new WeakMap<WebSocket, object>();
+
+async function recentSessions(socket: WebSocket, progressive: boolean): Promise<void> {
+  const request = {};
+  recentSessionRequests.set(socket, request);
+  const indexed = await Promise.all([...workspaces.projects()].map(async project => ({
+    project, sessions: await indexedSessions(project),
+  })));
+  if (recentSessionRequests.get(socket) !== request) return;
+  if (progressive) {
+    const first = await Promise.all(indexed.map(async ({ project, sessions }) => ({
+      project,
+      sessions: sessions.length ? sessions : await cachedCliHistory(AGENT_DIR, project.settings.cwd, RECENT_SESSION_LIMIT),
+    })));
+    if (recentSessionRequests.get(socket) !== request) return;
+    send(socket, { type: "recent_sessions", sessions: recentSessionRows(first), partial: true });
+  }
+  const complete = await Promise.all(indexed.map(async ({ project, sessions }) => ({
+    project, sessions: await sessionList(project, sessions, RECENT_SESSION_LIMIT),
+  })));
+  if (recentSessionRequests.get(socket) === request) {
+    send(socket, { type: "recent_sessions", sessions: recentSessionRows(complete) });
+  }
+}
+
+async function listSessions(workspace: Workspace, socket: WebSocket, progressive = false): Promise<void> {
+  const request = {};
+  sessionListRequests.set(socket, request);
+  const current = () => clients.get(socket) === workspace && sessionListRequests.get(socket) === request;
+  const managed = await indexedSessions(workspace);
+  if (!current()) return;
+  if (progressive) {
+    const first = managed.length ? managed.slice(0, INDEXED_SESSION_PAGE_SIZE)
+      : await cachedCliHistory(AGENT_DIR, workspace.settings.cwd, INDEXED_SESSION_PAGE_SIZE);
+    if (!current()) return;
+    const sessions = markLiveSessions(workspace, first);
+    send(socket, { type: "sessions", sessions, partial: true });
+  }
+  const sessions = await sessionList(workspace, managed);
+  if (current()) send(socket, { type: "sessions", sessions });
 }
 
 /**
@@ -5779,6 +5884,9 @@ async function listSessions(workspace: Workspace, socket: WebSocket): Promise<vo
 async function broadcastSessions(workspace: Workspace): Promise<void> {
   await refreshSideLabels(workspace.root);
   for (const open of workspaces.sessionsOf(workspace.root)) {
+    for (const [socket, bound] of clients) {
+      if (bound === open) sessionListRequests.delete(socket);
+    }
     broadcast(open, { type: "sessions", sessions: await sessionList(open) });
   }
 }
@@ -5900,12 +6008,15 @@ function handleHistoryBefore(
 }
 
 async function handleSearchSessions(workspace: Workspace, socket: WebSocket, query: string, requestId: string): Promise<void> {
-  const managed = searchSessions(await scanSessions(workspace), query, SESSION_LIST_LIMIT);
+  const index = await scanSessions(workspace);
+  const managed = searchSessions(index, query, SESSION_LIST_LIMIT);
+  const indexedIds = new Set(index.map(info => info.id));
+  const indexedPaths = new Set(index.map(info => resolvedFile(info.path)));
   const external = (await searchCliHistory(AGENT_DIR, workspace.settings.cwd, query))
-    .filter((info) => !managed.some((hit) => hit.path === info.path));
+    .filter(info => !indexedIds.has(info.id) && !indexedPaths.has(resolvedFile(info.path)));
   if (clients.get(socket) !== workspace) return;
   send(socket, { type: "session_search_results", requestId, query,
-    sessions: [...managed, ...external].sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, SESSION_LIST_LIMIT) });
+    sessions: [...managed, ...external].sort(compareSessions).slice(0, SESSION_LIST_LIMIT) });
 }
 
 // --- Automatic session naming ------------------------------------------------------
@@ -6192,8 +6303,9 @@ async function handleReadFile(
     // bytes hashed have to be the bytes served, and the file limit that applies has
     // to be the document's own — a separate raw read charged an artifact the 1 MB
     // preview cap, refusing one the file tree would have opened.
+    const externalRoot = externalReadRoot(workspace, filePath, authenticatedSockets.has(socket));
     const { content, size, mtimeMs } = await readFileForPreview(
-      workspace.browserRoot,
+      externalRoot ?? workspace.browserRoot,
       filePath,
       config.structuredExchange.maxBytes,
       expectedDigest,
@@ -6203,9 +6315,10 @@ async function handleReadFile(
     // watched too, so a change to it is announced even when nobody expanded the folder —
     // a diagram drawn in a reply, a file opened from a link. Before the reply, as for a
     // listing, and best-effort.
-    await workspace.fileWatcher?.watch(filePath.includes("/") ? filePath.slice(0, filePath.lastIndexOf("/")) : "").catch(() => {});
+    if (!externalRoot) await workspace.fileWatcher?.watch(filePath.includes("/") ? filePath.slice(0, filePath.lastIndexOf("/")) : "").catch(() => {});
     send(socket, {
       type: "file_content",
+      ...(externalRoot ? { readOnly: true } : {}),
       requestId,
       path: filePath,
       content,
@@ -6528,10 +6641,14 @@ function repoById(workspace: Workspace, id: string): GitRepo {
 }
 
 async function handleGitStatus(workspace: Workspace, socket: WebSocket, scope: string | undefined, requestId: string): Promise<void> {
+  const repoField = scope === undefined ? {} : { repo: scope };
+  if (workspace.repos.length === 0 && workspace.gitUnavailable?.reason === "no-repository") {
+    return send(socket, { type: "git_status", requestId, ...repoField, repos: [], files: [] });
+  }
   if (workspace.repos.length === 0) return send(socket, { type: "git_error", requestId, message: "git is not available" });
   try {
     const { repos, files, missing } = await gitStatus(workspace.repos, scope === undefined ? undefined : repoById(workspace, scope));
-    send(socket, { type: "git_status", requestId, ...(scope === undefined ? {} : { repo: scope }), repos, files });
+    send(socket, { type: "git_status", requestId, ...repoField, repos, files });
     // A repository that cannot answer has usually stopped being one, and did so
     // without touching a directory any client had listed - `rm -rf proj/.git` changes
     // `proj`, which nobody expanded, so the watcher heard nothing at all. Look again,
@@ -7392,6 +7509,8 @@ async function handleSearchContent(workspace: Workspace, socket: WebSocket, quer
 const SERVED_WHILE_STARTING = new Set<ClientMessage["type"]>([
   "cli_bridge",
   "list_directory",
+  "subscribe_directories",
+  "unsubscribe_directories",
   "read_file",
   "write_file",
   "create_file",
@@ -7749,17 +7868,17 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       break;
     case "switch_session":
       if (typeof message.path !== "string") return;
-      handleSwitchSession(workspace, socket, message.path).catch(reportError);
+      handleSwitchSession(workspace, socket, message.path, message.followHolder === true).catch(reportError);
       break;
     case "delete_session":
       if (typeof message.path !== "string") return;
       deleteSession(workspace, socket, message.path).catch(reportError);
       break;
     case "list_sessions":
-      listSessions(workspace, socket).catch(reportError);
+      listSessions(workspace, socket, message.progressive === true).catch(reportError);
       break;
     case "recent_sessions":
-      recentSessions().then((sessions) => send(socket, { type: "recent_sessions", sessions })).catch(reportError);
+      recentSessions(socket, message.progressive === true).catch(reportError);
       break;
     case "rename_session":
       if (typeof message.path !== "string" || typeof message.name !== "string") return;
@@ -7803,6 +7922,23 @@ function handleClientMessage(socket: WebSocket, raw: string): void {
       // leaves the turn still blocked — clearing the badge on either would stop
       // showing a project that genuinely still needs the user.
       if (workspace.pendingDialogs.delete(answer.id)) announceWorkspaceActivity();
+      break;
+    }
+    case "subscribe_directories":
+    case "unsubscribe_directories": {
+      if (clients.get(socket) !== workspace || !Array.isArray(message.paths) ||
+          message.paths.length > MAX_DIRECTORY_SUBSCRIPTIONS ||
+          !message.paths.every((entry) => typeof entry === "string" && entry.length <= 32_767)) return;
+      const subscription = directorySubscriptions.get(socket);
+      const paths = subscription && subscription.watcher === workspace.fileWatcher ? subscription.paths : new Set<string>();
+      if (message.type === "subscribe_directories") {
+        const added = new Set([...paths, ...message.paths]);
+        if (added.size <= MAX_DIRECTORY_SUBSCRIPTIONS) {
+          directorySubscriptions.set(socket, { watcher: workspace.fileWatcher, paths: added });
+        }
+      } else if (subscription) {
+        for (const entry of message.paths) paths.delete(entry);
+      }
       break;
     }
     case "list_directory":

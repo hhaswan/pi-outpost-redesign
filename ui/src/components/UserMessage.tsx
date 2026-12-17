@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatItem, WireImage } from "@pi-outpost/shared";
 import { LightboxImage } from "./ImageLightbox";
+import { MIN_HIT_TARGET } from "../touch";
 
 type UserItem = Extract<ChatItem, { kind: "user" }>;
 
@@ -74,7 +75,9 @@ export function UserMessage({ item, canEdit, onEdit, queued }: UserMessageProps)
   }
 
   const actionClass =
-    "mt-1.5 max-md:mt-0 shrink-0 rounded-full px-1 py-0.5 text-xs text-zinc-400 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 hover:opacity-80 transition-opacity";
+    // text-zinc-600: the glyph is always visible on touch/phone (see the comment below), so
+    // it must clear 4.5:1 there too, not only once hover reveals it on a mouse.
+    `mt-1.5 max-md:mt-0 shrink-0 inline-flex items-center justify-center rounded-full px-1 py-0.5 text-xs text-zinc-600 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 max-md:min-h-11 max-md:min-w-11 hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 hover:opacity-80 transition-opacity ${MIN_HIT_TARGET}`;
   return (
     // On a phone the actions (always shown there) go on a row under the bubble rather
     // than eating its width beside it.

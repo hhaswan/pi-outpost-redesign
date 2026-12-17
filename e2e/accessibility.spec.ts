@@ -20,7 +20,7 @@ test("standalone app meets WCAG 2.2 AA on its initial screen", async ({ page }) 
   await page.goto(process.env.PI_E2E_SERVER_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /message pi/i })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 
   await expectNoA11yViolations(page);
 });
@@ -30,7 +30,7 @@ test("settings panel meets WCAG 2.2 AA", async ({ page }) => {
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
   await (await openMore(page)).getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings", level: 2 })).toBeVisible();
 
   await expectNoA11yViolations(page);
 });

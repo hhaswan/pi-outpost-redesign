@@ -97,6 +97,25 @@ open/switch/close controls — and side sessions — entirely.
 The browser tab is titled with the project shown, and the side session when it is one
 (`pi-outpost · fix typo — pi`), so several tabs on one server can be told apart.
 
+### Read-only links to external files
+
+To let signed-in users open files outside one project, add `externalFileRoots` to the server configuration file. Each key names one workspace. Its array names the directories whose files may be previewed or downloaded from that workspace. For example:
+
+```json
+{
+  "externalFileRoots": {
+    "/root/agent-haha-pi": [
+      "/home/env-management/docs/analysis",
+      "/srv/team/reports"
+    ]
+  }
+}
+```
+
+Use existing absolute directory paths, not globs or filesystem roots. To authorize another directory, append its path to that workspace's array and restart the server after review. No code change or workspace switch is needed. Omit the key (or use `{}`) for no external grants. Configure server authentication: a tokenless server does not honor these grants.
+
+An assistant reply such as `[Analysis](/home/env-management/docs/analysis/report.md)` opens the text preview in place. **Download original file** downloads the stored bytes, including binary files without a text preview. A link such as `home/reports/report.md` still names a file within the workspace. A grant does not add directories to the file tree, enable archives or writes, or change agent permissions. Grant only directories whose entire contents may be shared with authenticated users of that workspace.
+
 ## Settings from the browser
 
 The gear menu changes what the agent may do, without editing a file or restarting the
@@ -267,7 +286,7 @@ in [`pi-outpost.config.example.json`](../pi-outpost.config.example.json).
 | `workspaceLock` | Pin the server to one project: opening, closing and switching are refused, and no control is offered |
 | `workspaceIdleTimeoutMs` | How long an unused project stays alive before it is retired (default `1800000` — 30 min; `0` never retires). A project running a turn, waiting for you, or ready for review is never retired |
 | `openProjects` | The set of open projects. **Written by the server** when you open or close one — not hand-authored |
-| `files.watch` | Watch the directories the file browser has listed, and those of the files being shown, so the tree and an open file or drawn diagram follow the workspace whoever changed it (default `true`). Set `false` where a watch is a liability — a network mount that emits no events, a spent inotify budget. The tree's ↻ control re-lists by hand either way |
+| `files.watch` | Watch the directories the file browser has listed, and those of the files being shown, so the tree and an open file or drawn diagram follow the workspace whoever changed it (default `true`). Notifications are coalesced per directory and sent only to browsers that are showing it: with the Files panel closed a browser asks for no listing, and lists what the tree holds once when the panel is opened again. Set `false` where a watch is a liability — a network mount that emits no events, a spent inotify budget. The tree's ↻ control re-lists by hand either way |
 
 ### Confining bash with an extension
 

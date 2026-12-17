@@ -63,15 +63,42 @@ Every truncated file or directory label SHALL expose its complete entry name thr
 
 Each file and folder row SHALL carry one actions menu, opened by a `⋯` control or by the row's context menu. Besides it the row SHALL carry only the git badge and the `@` reference toggle. The `⋯` and an unreferenced `@` SHALL follow the hover/touch convention. Items SHALL be labelled, each with its action's symbol, and grouped in a fixed order; an item the row cannot take SHALL be left out rather than disabled.
 
+The sharing group SHALL also offer Copy path and Copy relative path, which put the entry's
+absolute path on the server and its workspace-relative path on the clipboard. Both are offered
+for a folder as for a file, and for a read-only entry as for a writable one: they copy text
+rather than touch the workspace. Copy path SHALL be left out when the session snapshot carries
+no absolute browser root, because an absolute path would then be a guess. A copied path SHALL
+belong to the project whose tree the row is in, including after a project switch.
+
 #### Scenario: AFileRowsMenuInItsOrder
 - **GIVEN** a writable, git-modified file with every callback wired
 - **WHEN** the user opens its actions menu
-- **THEN** the items read, in order and grouped: Open, Show diff, Open with associated app, Show in file manager · Reference in prompt, Download · Rename…, Move to… · Delete…
+- **THEN** the items read, in order and grouped: Open, Show diff, Open with associated app, Show in file manager · Reference in prompt, Download, Copy path, Copy relative path · Rename…, Move to… · Delete…
+- **AND** with no absolute browser root in the snapshot, the same menu reads Reference in prompt, Download, Copy relative path
 
 #### Scenario: AFolderRowsMenu
 - **GIVEN** a writable folder row with every callback wired
 - **WHEN** the user opens its actions menu
-- **THEN** the items read, in order and grouped: New file…, New folder…, Show in file manager · Reference in prompt, Download as .zip · Rename…, Move to… · Delete…
+- **THEN** the items read, in order and grouped: New file…, New folder…, Show in file manager · Reference in prompt, Download as .zip, Copy path, Copy relative path · Rename…, Move to… · Delete…
+
+#### Scenario: CopyPathCopiesTheAbsolutePath
+- **GIVEN** a row in a project whose absolute browser root is known
+- **WHEN** the user chooses Copy path
+- **THEN** the clipboard holds the server's absolute path for that entry, built with the server's own separator
+
+#### Scenario: CopyRelativePathCopiesTheWorkspacePath
+- **WHEN** the user chooses Copy relative path on a nested entry
+- **THEN** the clipboard holds its path relative to the workspace root, with forward slashes and no leading slash
+
+#### Scenario: ACopiedPathBelongsToTheProjectOnScreen
+- **GIVEN** a path copied from project A's tree
+- **WHEN** the user switches to project B and copies a path from B's tree
+- **THEN** the clipboard holds B's path, under B's root
+
+#### Scenario: AReadOnlyRowStillCopiesItsPath
+- **GIVEN** a read-only file and a read-only folder
+- **WHEN** the user opens each one's actions menu
+- **THEN** Copy relative path is offered on both, with Copy path whenever the absolute root is known
 
 #### Scenario: AReadOnlyFileOffersOnlyWhatItCanTake
 - **GIVEN** a read-only file, and a read-only folder
@@ -93,7 +120,7 @@ Each file and folder row SHALL carry one actions menu, opened by a `⋯` control
 
 #### Scenario: EachItemCarriesItsSymbol
 - **WHEN** the user opens a row's actions menu
-- **THEN** each item shows its action's symbol beside its label — ↵ open, ± diff, ↗ open with app, ⌂ show in file manager, + new, @ reference, ⤓ download, ✎ rename, → move, × delete
+- **THEN** each item shows its action's symbol beside its label — ↵ open, ± diff, ↗ open with app, ⌂ show in file manager, + new file, ⊞ new folder, @ reference, ⤓ download, ⧉ copy path and copy relative path, ✎ rename, → move, × delete
 
 #### Scenario: TheMenuIsAKeyboardMenu
 - **GIVEN** an open actions menu

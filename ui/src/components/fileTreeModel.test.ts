@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { DirEntry } from "@pi-outpost/shared";
 import {
+  absolutePath,
   deleteConfirmation,
+  flattenRows,
   outermost,
   rowActions,
   visibleRows,
@@ -21,6 +23,8 @@ const all: ActionHandlers = {
   createFolder: true,
   reference: true,
   download: true,
+  copyPath: true,
+  copyRelativePath: true,
   rename: true,
   move: true,
   moveMany: true,
@@ -66,6 +70,29 @@ describe("visibleRows", () => {
   });
 });
 
+describe("flattenRows", () => {
+  it("FlatRowsCarryDepthAndPosition: one list, each row with its depth and sibling count", () => {
+    const tree = { "": [file("a"), dir("open")], open: [file("b"), file("c")] };
+    expect(flattenRows(tree, new Set(["open"])).map((row) => [row.path, row.depth, row.posinset, row.setsize])).toEqual([
+      ["a", 0, 1, 2],
+      ["open", 0, 2, 2],
+      ["open/b", 1, 1, 2],
+      ["open/c", 1, 2, 2],
+    ]);
+  });
+
+  it("the lines a directory shows instead of entries are rows too", () => {
+    expect(flattenRows({ "": [dir("a")], a: "loading" }, new Set(["a"])).map((row) => row.type)).toEqual(["entry", "loading"]);
+    expect(flattenRows({ "": [dir("a")], a: [] }, new Set(["a"])).map((row) => row.type)).toEqual(["entry", "empty"]);
+    expect(flattenRows({ "": [dir("a")], a: { error: "EACCES" } }, new Set(["a"])).map((row) => [row.type, row.message])).toEqual([
+      ["entry", undefined],
+      ["error", "EACCES"],
+    ]);
+    // The creation input comes first in its directory, and replaces "empty".
+    expect(flattenRows({ "": [dir("a")], a: [] }, new Set(["a"]), { creationIn: "a" }).map((row) => row.type)).toEqual(["entry", "creation"]);
+  });
+});
+
 describe("outermost", () => {
   it("drops a path under another selected folder, and duplicates", () => {
     expect(outermost(["docs/a.md", "docs", "readme.md", "docs", "docs-other/x"])).toEqual(["docs", "readme.md", "docs-other/x"]);
@@ -76,7 +103,7 @@ describe("rowActions", () => {
   it("AFileRowsMenuInItsOrder: open/show · reference/download · rename/move · delete", () => {
     expect(labels(rowActions([entry({ gitState: "modified" })], all))).toEqual([
       ["Open", "Show diff", "Open with associated app", "Show in file manager"],
-      ["Reference in prompt", "Download"],
+      ["Reference in prompt", "Download", "Copy path", "Copy relative path"],
       ["Rename…", "Move to…"],
       ["Delete…"],
     ]);
@@ -85,21 +112,38 @@ describe("rowActions", () => {
   it("AFolderRowsMenu: the same groups, at parity with a file", () => {
     expect(labels(rowActions([entry({ path: "src", kind: "directory" })], all))).toEqual([
       ["New file…", "New folder…", "Show in file manager"],
-      ["Reference in prompt", "Download as .zip"],
+      ["Reference in prompt", "Download as .zip", "Copy path", "Copy relative path"],
       ["Rename…", "Move to…"],
       ["Delete…"],
     ]);
   });
 
-  it("AReadOnlyFileOffersOnlyWhatItCanTake: no change, no creation, but download and reference", () => {
+  it("AReadOnlyFileOffersOnlyWhatItCanTake: no change, no creation, but download, reference and copy", () => {
     expect(labels(rowActions([entry({ readOnly: true })], all))).toEqual([
       ["Open", "Open with associated app", "Show in file manager"],
-      ["Reference in prompt", "Download"],
+      ["Reference in prompt", "Download", "Copy path", "Copy relative path"],
     ]);
     expect(labels(rowActions([entry({ path: "ref", kind: "directory", readOnly: true })], all))).toEqual([
       ["Show in file manager"],
-      ["Reference in prompt", "Download as .zip"],
+      ["Reference in prompt", "Download as .zip", "Copy path", "Copy relative path"],
     ]);
+  });
+
+  it("ALinkOffersCopyToo: copying never writes, so a symlink keeps it", () => {
+    expect(labels(rowActions([entry({ link: true })], all))[1]).toEqual(["Reference in prompt", "Download", "Copy path", "Copy relative path"]);
+    expect(labels(rowActions([entry({ path: "lib", kind: "directory", link: true })], all))[1]).toEqual(["Reference in prompt", "Download as .zip", "Copy path", "Copy relative path"]);
+  });
+
+  it("CopyPathIsHiddenWithoutAnAbsoluteRoot: only the relative item is offered", () => {
+    const groups = labels(rowActions([entry()], { ...all, copyPath: false }));
+    expect(groups.flat()).toContain("Copy relative path");
+    expect(groups.flat()).not.toContain("Copy path");
+  });
+
+  it("ASelectionCopiesNPaths: the count follows the selection, not one entry", () => {
+    const selection = [entry({ path: "a.txt" }), entry({ path: "docs", kind: "directory" })];
+    const groups = labels(rowActions(selection, all));
+    expect(groups[0]).toEqual(["Reference 2 items in prompt", "Download 2 items as .zip", "Copy 2 paths", "Copy 2 relative paths"]);
   });
 
   it("TheRootsOfferNoRemoval: the writable root's own row cannot be renamed, moved or deleted", () => {
@@ -113,17 +157,17 @@ describe("rowActions", () => {
 
   it("an action no callback answers is absent, not disabled", () => {
     const groups = rowActions([entry()], { ...all, openNative: false, download: false, delete: false });
-    expect(labels(groups).flat()).toEqual(["Open", "Show in file manager", "Reference in prompt", "Rename…", "Move to…"]);
+    expect(labels(groups).flat()).toEqual(["Open", "Show in file manager", "Reference in prompt", "Copy path", "Copy relative path", "Rename…", "Move to…"]);
   });
 
   it("a referenced entry offers to drop the reference", () => {
-    expect(labels(rowActions([entry({ attached: true })], all))[1]).toEqual(["Remove from prompt", "Download"]);
+    expect(labels(rowActions([entry({ attached: true })], all))[1]).toEqual(["Remove from prompt", "Download", "Copy path", "Copy relative path"]);
   });
 
   it("a selection counts its items and drops what only one entry can take", () => {
     const selection = [entry({ path: "a.txt" }), entry({ path: "docs", kind: "directory" }), entry({ path: "b.txt", attached: true })];
     expect(labels(rowActions(selection, all))).toEqual([
-      ["Reference 3 items in prompt", "Download 3 items as .zip"],
+      ["Reference 3 items in prompt", "Download 3 items as .zip", "Copy 3 paths", "Copy 3 relative paths"],
       ["Move 3 items to…"],
       ["Delete 3 items…"],
     ]);
@@ -131,12 +175,29 @@ describe("rowActions", () => {
 
   it("AMixedSelectionOffersNoMutation: one read-only entry takes Delete and Move away", () => {
     const groups = labels(rowActions([entry({ path: "a.txt" }), entry({ path: "ro.txt", readOnly: true })], all));
-    expect(groups).toEqual([["Reference 2 items in prompt", "Download 2 items as .zip"]]);
+    expect(groups).toEqual([["Reference 2 items in prompt", "Download 2 items as .zip", "Copy 2 paths", "Copy 2 relative paths"]]);
   });
 
   it("a selection already all referenced offers no reference", () => {
     const groups = labels(rowActions([entry({ path: "a", attached: true }), entry({ path: "b", attached: true })], all));
-    expect(groups[0]).toEqual(["Download 2 items as .zip"]);
+    expect(groups[0]).toEqual(["Download 2 items as .zip", "Copy 2 paths", "Copy 2 relative paths"]);
+  });
+});
+
+describe("absolutePath", () => {
+  it("joins the root and the relative path with the server's separator", () => {
+    expect(absolutePath("C:\\proj", "\\", "src/a.ts")).toBe("C:\\proj\\src\\a.ts");
+    expect(absolutePath("/home/user/proj", "/", "src/a.ts")).toBe("/home/user/proj/src/a.ts");
+  });
+
+  it("names the root itself for the empty relative path", () => {
+    expect(absolutePath("/home/user/proj", "/", "")).toBe("/home/user/proj");
+    expect(absolutePath("C:\\proj", "\\", "")).toBe("C:\\proj");
+  });
+
+  it("does not double a trailing separator the root already carries", () => {
+    expect(absolutePath("C:\\proj\\", "\\", "src/a.ts")).toBe("C:\\proj\\src\\a.ts");
+    expect(absolutePath("/home/user/proj/", "/", "src/a.ts")).toBe("/home/user/proj/src/a.ts");
   });
 });
 

@@ -159,7 +159,7 @@ export interface SessionSummary {
   name?: string;
   firstMessage: string;
   modified: string;
-  /** Absent for Pi CLI per-project history until its transcript has been read in the background. */
+  /** All server list and search replies supply a count. Optional for earlier servers. */
   messageCount?: number;
   /** Excerpt of the transcript around the match — search results only. */
   snippet?: string;
@@ -961,6 +961,10 @@ export interface SessionSnapshot {
    * sandbox is entirely read-only, or the writable subtree's path ("" = the whole root).
    */
   writableRoot?: string | null;
+  /** Absolute directory that file-browser paths are relative to. */
+  root?: string;
+  /** Native path separator on the server. Wire file-browser paths still use "/". */
+  pathSeparator?: "/" | "\\";
   /** Whether the browser root is inside a git work tree (and git is installed). */
   gitAvailable?: boolean;
   /**
@@ -1223,6 +1227,13 @@ export type LoginPrompt =
 export type { McpConfigScope, McpConfigDocument, McpLiveServer, McpManagementOperation, McpManagementData, McpManagementReply } from "./mcpManagement.ts";
 export type { SubagentScope, SubagentSource, SubagentThinking, SubagentSkills, SubagentEntry, SubagentSkillInfo, SubagentManagementData, SubagentChanges, SubagentManagementOperation, SubagentManagementReply } from "./subagentManagement.ts";
 
+/** Server-side timings for an embedded session switch, in milliseconds. */
+export interface SessionSwitchTimings {
+  sessionOpenAndShutdownMs: number;
+  runtimeBuildMs: number;
+  sdkReplaceMs: number;
+}
+
 export type ServerMessage =
   | { type: "connection_probe_ack"; requestId: string }
   | ({ type: "cli_bridge_result" } & import("./cliBridge.ts").CliBridgeReply)
@@ -1235,9 +1246,9 @@ export type ServerMessage =
    * Only the conversation changes: views, dialogs and extension state stay.
    */
   | { type: "session_synced"; sessionId: string; items: ChatItem[]; olderItems?: number; sessionName?: string; contextUsage?: ContextUsage }
-  | { type: "sessions"; sessions: SessionSummary[] }
+  | { type: "sessions"; sessions: SessionSummary[]; partial?: true }
   /** Answer to recent_sessions — sent only to the client that asked. */
-  | { type: "recent_sessions"; sessions: RecentSession[] }
+  | { type: "recent_sessions"; sessions: RecentSession[]; partial?: true }
   /** Answer to search_sessions — sent only to the client that asked. */
   | { type: "session_search_results"; requestId: string; query: string; sessions: SessionSummary[] }
   /**
@@ -1296,7 +1307,7 @@ export type ServerMessage =
    * user is already in. A snapshot here would close the file they opened while
    * waiting, drop their file tree and diff, and wipe live extension dialogs.
    */
-  | { type: "extensions_bound"; commands: CommandInfo[]; tools?: { name: string; active: boolean }[] }
+  | { type: "extensions_bound"; commands: CommandInfo[]; tools?: { name: string; active: boolean }[]; elapsedMs?: number; sessionSwitch?: SessionSwitchTimings }
   | { type: "thinking_changed"; level: string }
   | { type: "user"; text: string; images?: WireImage[] }
   /**
@@ -1451,6 +1462,7 @@ export type ServerMessage =
    */
   | {
       type: "file_content";
+      readOnly?: true;
       requestId: string;
       path: string;
       content: string;
@@ -1703,11 +1715,11 @@ export type ClientMessage =
   | { type: "set_thinking"; level: ThinkingLevel }
   | { type: "restart_session" }
   | { type: "new_session" }
-  | { type: "switch_session"; path: string }
+  | { type: "switch_session"; path: string; followHolder?: boolean }
   | { type: "delete_session"; path: string }
-  | { type: "list_sessions" }
+  | { type: "list_sessions"; progressive?: boolean }
   /** The newest saved conversations across every open project, read without starting any. */
-  | { type: "recent_sessions" }
+  | { type: "recent_sessions"; progressive?: boolean }
   | { type: "cli_bridge"; requestId: string; operation: import("./cliBridge.ts").CliBridgeOperation }
   | { type: "mcp_management"; requestId: string; operation: import("./mcpManagement.ts").McpManagementOperation }
   | { type: "subagent_management"; requestId: string; operation: import("./subagentManagement.ts").SubagentManagementOperation }
@@ -1732,6 +1744,15 @@ export type ClientMessage =
   | { type: "history_before"; sessionId: string; have: number; count: number; requestId: string }
   | { type: "compact" }
   | { type: "list_directory"; path: string; requestId: string }
+  /**
+   * The first subscribe (including an empty paths array) opts this socket into
+   * filtered directory_changed notifications. Send after the workspace binding
+   * arrives, using exact listing paths and "" for its browser root. Paths are cleared
+   * on workspace or file-watcher changes. Each message and socket can name at
+   * most 256 paths. These messages do not open filesystem watches.
+   */
+  | { type: "subscribe_directories"; paths: string[] }
+  | { type: "unsubscribe_directories"; paths: string[] }
   /**
    * Read a file for the viewer.
    *

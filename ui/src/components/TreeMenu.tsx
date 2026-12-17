@@ -240,7 +240,7 @@ export function TreeMenu({ tree, isStreaming, onListTree, onNavigate, onFork }: 
               <div className="border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
                 <div className="flex items-baseline gap-2">
                   <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Conversation tree</span>
-                  <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                  <span className="text-xs text-zinc-600 dark:text-zinc-500">
                     {graph.rows.length} turn{graph.rows.length === 1 ? "" : "s"} · {graph.branchPoints} branch point
                     {graph.branchPoints === 1 ? "" : "s"}
                   </span>
@@ -251,9 +251,9 @@ export function TreeMenu({ tree, isStreaming, onListTree, onNavigate, onFork }: 
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search tree"
                   aria-label="Search conversation tree"
-                  className="mt-2 w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-400 focus:border-zinc-500 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
+                  className="mt-2 w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-zinc-500 focus:border-zinc-500 dark:border-zinc-700 dark:placeholder:text-zinc-600 dark:focus:border-zinc-500"
                 />
-                <p className="mt-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-500">
                   Follow the colored lines — the current branch is highlighted. Click a turn to restore the
                   conversation there · ↺ to send it again · ⑂ to fork a session
                 </p>
@@ -274,7 +274,7 @@ export function TreeMenu({ tree, isStreaming, onListTree, onNavigate, onFork }: 
                             title={node.tipId ? "restore the conversation at this point (reply included)" : "go back to this point"}
                             className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-sm disabled:opacity-50"
                           >
-                            <span aria-hidden className={node.onPath ? "text-emerald-500" : "text-zinc-300 dark:text-zinc-600"}>●</span>
+                            <span aria-hidden className={node.onPath ? "text-emerald-500" : "text-zinc-300 dark:text-zinc-400"}>●</span>
                             <span className="min-w-0 truncate text-zinc-700 dark:text-zinc-300">{node.text || "(empty)"}</span>
                             {node.onPath && <Chip tone="current">on current branch</Chip>}
                             {node.label && <Chip tone="label">{node.label}</Chip>}

@@ -10,7 +10,7 @@ over HTTP in `server/test/files-download.test.mjs`, whose archives are read back
 checked. Expected paths are built with `path.join`, so the Windows CI job compares what the server
 resolves.
 
-## Capability: `components` (48 scenarios, modified and added)
+## Capability: `components` (52 scenarios, modified and added)
 
 | Scenario | Coverage | Assertion evidence |
 | --- | --- | --- |
@@ -28,6 +28,10 @@ resolves.
 | AFolderRowsMenu | covered | `ui/src/components/FileTree.test.tsx` — "AFolderRowsMenu: …" (folders at parity): the seven items in order; `ui/src/components/fileTreeModel.test.ts` — "AFolderRowsMenu: …", grouped |
 | AReadOnlyFileOffersOnlyWhatItCanTake | covered | `ui/src/components/fileTreeModel.test.ts` — "AReadOnlyFileOffersOnlyWhatItCanTake: …": a read-only file and folder keep Download and Reference, the file Open, and lose Rename, Move, Delete and New; `ui/src/components/FileTree.test.tsx` — "opens a read-only file with its associated application" on the rendered menu |
 | TheRootsOfferNoRemoval | covered | `ui/src/components/FileTree.test.tsx` — "TheRootsOfferNoRemoval: …": with `writableRoot: "src"`, the `src` menu has no Rename, Move or Delete but keeps New; `ui/src/components/fileTreeModel.test.ts` likewise |
+| CopyPathCopiesTheAbsolutePath | covered | `ui/src/components/FileTree.test.tsx` — "copies the absolute path, joined with the server's own separator": with `absoluteRoot: "C:\\proj"` and `pathSeparator: "\\"`, `clipboard.writeText` is called with `C:\proj\src\main.ts` and the status reads `Copied path`; "offers both once the server's absolute root and separator are known" proves the item appears only then |
+| CopyRelativePathCopiesTheWorkspacePath | covered | `ui/src/components/FileTree.test.tsx` — "copies the relative path and reports it, aria-live": `clipboard.writeText("readme.md")` with no leading slash, `role="status"` reads `Copied relative path`; "offers only Copy relative path when the server's absolute root is not known" keeps it available without a root |
+| ACopiedPathBelongsToTheProjectOnScreen | covered | `ui/src/components/FileTree.test.tsx` — "ACopiedPathBelongsToTheProjectOnScreen: the absolute path follows the root the tree was given": copying after a rerender with another `absoluteRoot` writes that second project's path, not the first project's. Also confirmed in the running app with two open projects: the path copied after switching is under the second project's root |
+| AReadOnlyRowStillCopiesItsPath | covered | `ui/src/components/FileTree.test.tsx` — "offers both on a read-only file and on a symbolic link" (with `writableRoot: "src"`) and "offers no creation or mutation when the sandbox is read-only, but its ⋯ still offers Copy relative path" |
 | TheContextMenuOpensTheSameMenu | covered | `ui/src/components/FileTree.test.tsx` — "TheContextMenuOpensTheSameMenu: …": `fireEvent.contextMenu` answers `false` (the browser's menu prevented) and the menu named `Actions for readme.md` opens with its items |
 | TheRowKeepsTheAtAndItsStates | covered | `ui/src/components/FileTree.test.tsx` — "TheRowKeepsTheAtAndItsStates: …": the file row's buttons are exactly the label, `Remove readme.md from the prompt`, `Show diff of readme.md` and `Actions for readme.md`; the folder row's are its `@` and its ⋯; "keeps the @ lit on a referenced row, and reveals it only on hover elsewhere" |
 | EachItemCarriesItsSymbol | covered | `ui/src/components/FileTree.test.tsx` — "AFileRowsMenuInItsOrder: …" and "AFolderRowsMenu: …" read each item as symbol and name (`↵ Open` … `× Delete…`, `+ New file…`, `⊞ New folder…`, `⤓ Download as .zip`); "each menu item carries the symbol of its action" (`@ Remove from prompt`, `⌂ Show in file manager`) |

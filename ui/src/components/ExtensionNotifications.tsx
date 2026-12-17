@@ -33,7 +33,12 @@ function NotificationToast({ notification, onDismiss }: { notification: Extensio
       role="status"
       className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg ${STYLES[notification.notifyType ?? "info"]}`}
     >
-      <span className="min-w-0 flex-1 break-words"><AnsiText text={notification.message} /></span>
+      {/* Two lines at most: a toast is advice beside the work, not a document. The
+          whole text stays reachable through the title, and the notification the
+          agent wrote is in the transcript. */}
+      <span className="line-clamp-2 min-w-0 flex-1 break-words" title={notification.message}>
+        <AnsiText text={notification.message} />
+      </span>
       {/* The escape hatch: whatever else goes wrong, a toast covering the panel
           behind it is one click away from gone. */}
       <button
@@ -58,7 +63,11 @@ export function ExtensionNotifications({
 }) {
   if (notifications.length === 0) return null;
   return (
-    <div className="fixed right-4 top-16 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    // Bottom right, above the composer rather than over the conversation: the top
+    // right is where the Work Plan and the drawers are, and a toast there covered
+    // the panel it was commenting on. The phone's bottom navigation takes another
+    // row, so it sits higher there.
+    <div className="pointer-events-none fixed bottom-24 right-4 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 max-md:bottom-32 [&>*]:pointer-events-auto">
       {notifications.map((n) => (
         <NotificationToast key={n.id} notification={n} onDismiss={() => onDismiss(n.id)} />
       ))}

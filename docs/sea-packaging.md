@@ -127,7 +127,12 @@ the next `npm run dev` to clear it, and never commit it.
 
 The `build:sea` step in `server/scripts/build-sea.mjs`:
 1. **Builds the web UI** (`npm run build --workspace web`) and **inlines it** into
-   `server/src/embedded-web.ts` so the bundle is self-contained.
+   `server/src/embedded-web.ts` so the bundle is self-contained. The build stores
+   Brotli and gzip variants when they shrink an asset. The server negotiates
+   the encoding and uses encoding-specific ETags. Hashed assets remain immutable
+   and the HTML shell revalidates on each navigation. Development serves `web/dist`
+   from disk and does not negotiate an encoding, so compare transfer sizes against a
+   packaged build rather than `npm run dev`.
 2. **Bundles** `server/src/index.ts` via esbuild into one ESM file (`bundle.mjs`).
 3. **Generates a cross-platform blob** (`sea-prep.blob`) via `--experimental-sea-config`.
 4. **Outside CI**, builds a host-specific executable named `server/dist/pi-outpost.exe`
@@ -136,7 +141,8 @@ The `build:sea` step in `server/scripts/build-sea.mjs`:
 
 ## Server-only / embed mode (no inlined UI)
 
-By default the bundle inlines the entire web UI (≈ 185 assets) so the
+By default the bundle inlines the entire web UI (over 200 assets, since the panels
+that carry pdf.js, draw.io, the editor and xterm are each their own chunk) so the
 executable is self-contained. When you only need the **server** — e.g. to embed
 the UI as a Shadow-DOM widget in another app, or to serve a `web/` folder you
 build/update separately — skip the inlining with `BUILD_EMBED_WEB=0`:

@@ -34,9 +34,30 @@ Changes in this fork on top of upstream 0.62.0. Not published to npm: deploy wit
 - **New-tab start screen** with the five most recent sessions and a new chat per project.
 - **Confirmations** before + new, switching, fork, going back in the tree, editing a prompt
   and compacting.
+- **Copy path and Copy relative path** on every file and folder: in the row's `⋯` menu, on a
+  selection (one path per line), from the viewer's toolbar, and by Ctrl/Cmd+Shift+C
+  (Alt for the absolute path). Copy path appears only where the server told the browser its
+  absolute browsing root, and a copied path always belongs to the project on screen.
+  Read-only files and symbolic links copy their paths like any other entry.
 
 ### Changed
 
+- **A closed Files panel costs nothing.** While the panel is closed the browser no longer
+  answers each `directory_changed` with a fresh listing: it unsubscribes, and lists what the
+  tree holds once when the panel is opened again. On a busy project root an idle minute fell
+  from megabytes of listings to about a kilobyte, and from roughly 400 DOM mutations to under
+  ten. Open previews, diffs and inline readers keep their own subscriptions while the panel is
+  closed, so an open file still follows the disk.
+- **The application is split into chunks.** pdf.js, draw.io, the code editor, xterm, the
+  document previews, session analysis, the security pane and the resource managers are each
+  fetched when first shown (and prefetched while the browser is idle) instead of with the
+  first page. A chunk that cannot be fetched now fails inside its own pane, which says which
+  panel failed and offers Retry, rather than blanking the application.
+- **Readable informative text.** The greys used for paths, placeholders, status lines and
+  dimmed read-only rows were below the WCAG AA contrast floor (2.3–2.5:1) in both themes; they
+  now meet it (≥ 4.5:1) without losing the distinction between a dimmed row and a plain one.
+  Escape closes the sessions popover, and the terminal escape codes in a reasoning block are
+  rendered rather than printed.
 - A tab that starts or opens another conversation while other tabs share its project, or
   while the agent works, moves onto its own side session; nothing running is aborted.
 - Sub-agent sessions start collapsed in Sessions and carry readable titles.

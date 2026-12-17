@@ -305,13 +305,18 @@ describe("a workspace that loses its last repository", () => {
     // `rm -rf only/.git` changes `only`, which nobody expanded, so the watcher hears
     // nothing at all. The next status is what finds out: the repository cannot answer.
     await rm(path.join(root, "only", ".git"), { recursive: true, force: true });
-    await ask({ type: "git_status" });
+    const stale = await ask({ type: "git_status" });
+    assert.equal(stale.type, "git_status");
+    assert.deepEqual(stale.repos, []);
+    assert.deepEqual(stale.files, []);
 
     const announced = await client.waitFor((m) => m.type === "git_repositories_changed", 20_000);
     assert.equal(announced.available, false);
 
     const answer = await ask({ type: "git_status" });
-    assert.equal(answer.type, "git_error");
+    assert.equal(answer.type, "git_status");
+    assert.deepEqual(answer.repos, []);
+    assert.deepEqual(answer.files, []);
   });
 });
 
@@ -372,12 +377,21 @@ describe("a workspace with no repository at all", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  test("says git is unavailable, and refuses git requests", async () => {
+  // openlore: scenario=StatusWithoutARepositoryIsEmpty spec=git
+  test("answers every status request in an ordinary directory with empty status", async () => {
     const hello = await client.waitFor("hello");
     assert.equal(hello.gitAvailable, false);
-    client.send({ type: "git_status", requestId: "none-1" });
-    const answer = await client.waitFor((m) => m.requestId === "none-1", 20_000);
-    assert.equal(answer.type, "git_error");
+    const requests = [undefined, undefined, "old-repo"];
+    for (const [index, repo] of requests.entries()) {
+      const requestId = "none-" + index;
+      const scope = repo === undefined ? {} : { repo };
+      client.send({ type: "git_status", requestId, ...scope });
+      const answer = await client.waitFor((m) => m.requestId === requestId, 20_000);
+      assert.deepEqual(answer, { type: "git_status", requestId, ...scope, repos: [], files: [] });
+    }
+    assert.equal(client.received.filter((message) => message.type === "git_error").length, 0);
+    client.send({ type: "git_log", repo: "", requestId: "missing-log" });
+    assert.equal((await client.waitFor((m) => m.requestId === "missing-log", 20_000)).type, "git_error");
   });
 
   // openlore: scenario=NoRepositoryHere spec=git

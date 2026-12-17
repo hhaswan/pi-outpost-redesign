@@ -25,11 +25,27 @@ be shown as current.
 - **WHEN** the user searches the first project's session menu by name or opening message
 - **THEN** matching CLI history appears without any session from the other project
 
-### Requirement: Pi CLI history details read in the background
+### Requirement: Progressive session metadata
 
-The session list SHALL NOT wait for whole Pi CLI transcripts. Their message count and
-transcript text SHALL be read in the background, kept per file version (path, size,
-modification time) in a bounded cache, and used by later lists and searches.
+Progressive history SHALL send the newest 20 indexed conversations before scanning CLI
+history, then send the complete list. Recent SHALL use the same sequence with its five-row
+limit. Other clients SHALL receive a single merged list.
+
+Each entry SHALL include a message count. Outpost metadata SHALL take priority when
+both stores contain the conversation. CLI-only titles and counts SHALL be resolved after
+the first reply, using a bounded cache keyed by file version.
+
+#### Scenario: IndexedPagePrecedesCliHistory
+- **GIVEN** the project has more than 20 Outpost index entries and additional CLI history
+- **WHEN** a client requests a progressive session list
+- **THEN** the first reply contains the 20 newest Outpost entries and their message counts
+- **AND** the second reply contains merged history including the CLI entries and their message counts
+
+#### Scenario: StableTitlesAcrossReloads
+- **GIVEN** one conversation has conflicting titles in the Outpost index and the CLI history
+- **WHEN** the session list is requested on five new connections
+- **THEN** the complete lists have identical titles, counts and ordering
+- **AND** the conversation uses the indexed title and appears once
 
 #### Scenario: CliHistoryDetailsAreCached
 - **GIVEN** a Pi CLI session whose transcript contains a word absent from its title and opening message

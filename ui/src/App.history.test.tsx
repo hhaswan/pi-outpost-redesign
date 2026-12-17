@@ -11,6 +11,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ChatItem } from "@pi-outpost/shared";
 import App from "./App";
 import { openMore } from "./components/headerTesting";
+import { preloadPanels } from "./components/lazyPanels";
+
+// The app's panels are their own chunks; loaded here they render in the same pass
+// as the interaction, as they do once a reader's browser holds them.
+await preloadPanels();
 
 const mockUseAgent = vi.fn();
 vi.mock("./useAgent", () => ({
@@ -32,6 +37,7 @@ function agentState(overrides: Record<string, unknown> = {}) {
     workspaces: [],
     workspaceLocked: false,
     switching: false,
+    switchTarget: null,
     authRequired: false,
     branding: { title: "Test App" },
     sessionId: "sess_1",
@@ -76,6 +82,7 @@ function agentState(overrides: Record<string, unknown> = {}) {
     versions: null,
     gitAvailable: false,
     gitStatus: null,
+    gitNotice: null,
     gitDiff: null,
     gitLog: null,
     gitShow: null,
@@ -121,6 +128,7 @@ function agentApi(state: ReturnType<typeof agentState>, overrides: Record<string
     respondToDialog: vi.fn(),
     dismissNotification: vi.fn(),
     listDirectory: vi.fn(),
+    setFilesPanelOpen: vi.fn(),
     readFile: vi.fn(),
     writeFile: vi.fn(),
     uploadFile: vi.fn(),

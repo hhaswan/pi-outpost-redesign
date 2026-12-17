@@ -79,11 +79,17 @@
   (the root has **+ file** and **+ folder** above the tree), open with the system's own application, show it in Finder,
   Explorer or the Linux file manager; reference it in the prompt; **Download** it to the machine
   your browser runs on (a folder as a `.zip`), which is how you take a file off a remote server;
-  rename (F2), move to another folder, delete (Del). Folders take every action a file does; the
-  writable root itself cannot be renamed, moved or deleted. Each item carries the symbol of its
-  action (↗ open with app, ⌂ show, @ reference, ⤓ download, ✎ rename, → move, × delete). Besides
-  the **⋯**, a row keeps only the git badge (click it for the diff) and its **@**: shown on hover,
-  lit while the entry is referenced, one click to reference or drop it.
+  **Copy path** copies its path on the server (Ctrl/Cmd+Alt+Shift+C on a focused row), and
+  **Copy relative path** copies it relative to the workspace root (Ctrl/Cmd+Shift+C) — offered
+  for every entry, including read-only files and symbolic links, since copying changes nothing;
+  **Copy path** itself is offered only once the server has told this client its own absolute root
+  and path separator. Rename (F2), move to another folder, delete (Del). Folders take every
+  action a file does; the writable root itself cannot be renamed, moved or deleted. Each item
+  carries the symbol of its action (↗ open with app, ⌂ show, @ reference, ⤓ download, ⧉ copy
+  path, ✎ rename, → move, × delete). Besides the **⋯**, a row keeps only the git badge (click it
+  for the diff) and its **@**: shown on hover, lit while the entry is referenced, one click to
+  reference or drop it. The file viewer's header offers the same two copy controls beside the
+  file name.
 - Select several entries with Shift-click (a range) or Ctrl/Cmd-click (one at a time), Escape to
   clear: a bar above the tree counts them and holds what you can do with all of them — as does
   the menu of any selected row. It deletes them with one confirmation, moves them (drag one onto a folder, or

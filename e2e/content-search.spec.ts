@@ -39,7 +39,7 @@ const test = base.extend<{ workspace: Workspace }>({
 
 async function openSearch(page: Page, workspace: Workspace) {
   await page.goto(workspace.url);
-  await leaveStartScreen(page);
+  await leaveStartScreen(page, workspace.root);
   await expect(page.getByTitle("connected")).toBeVisible();
   await page.getByTitle("Show files").click();
   await page.getByRole("button", { name: "Search in files" }).click();

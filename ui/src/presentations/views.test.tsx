@@ -214,10 +214,10 @@ it("A search returns hits across several files: every revealed match opens its o
   render(<CodeSearchView item={tool({ toolName: "grep", output })} dispatch={dispatch} />);
   fireEvent.click(screen.getByRole("button", { name: "+2 more in this file" }));
   for (let i = 1; i <= 7; i++) {
-    fireEvent.click(screen.getByRole("button", { name: `Open src/a.ts:${i}`, exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: `Open src/a.ts:${i}` }));
     expect(dispatch).toHaveBeenLastCalledWith({ kind: "openFile", path: "src/a.ts" });
   }
-  fireEvent.click(screen.getByRole("button", { name: "Open src/b.ts:9", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Open src/b.ts:9" }));
   expect(dispatch).toHaveBeenLastCalledWith({ kind: "openFile", path: "src/b.ts" });
   expect(dispatch).toHaveBeenCalledTimes(8);
 });

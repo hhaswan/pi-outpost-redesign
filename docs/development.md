@@ -142,6 +142,17 @@ npm run test:coverage --workspace server   # the same step directly, on Linux or
 ```
 
 Install the three Playwright engines once with `npx playwright install chromium firefox webkit`.
+Build the browser artifacts before running the full E2E suite from a clean checkout:
+
+```bash
+npm run build --workspace web
+npm run build --workspace @pi-outpost/embed
+npm run build:viewer --workspace @pi-outpost/mcp
+npm run build:viewer-poster --workspace @pi-outpost/mcp
+npm run build --workspace @pi-outpost/openwebui
+npm run test:e2e
+```
+
 The web bench exercises the standalone app, assistant-rendered content, the embedded widget,
 document-tool reuse after session resume, and queued-prompt recovery after repeated interruptions
 in each engine. Its axe scans cover the standalone app's initial screen and Settings panel;

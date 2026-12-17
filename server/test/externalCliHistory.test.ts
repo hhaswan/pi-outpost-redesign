@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile, symlink, utimes } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { cliSessionDirectory, externalCliHistory, forgetCliHistory, searchCliHistory } from "../src/externalCliHistory.ts";
+import { cachedCliHistory, cliSessionDirectory, externalCliHistory, forgetCliHistory, listCliHistory, searchCliHistory } from "../src/externalCliHistory.ts";
 
 const line = (entry: unknown) => `${JSON.stringify(entry)}\n`;
 
@@ -141,4 +141,30 @@ test("Background full read supplies a title renamed between the head and tail wi
   const [session] = await externalCliHistory(root, cwd);
   assert.equal(session?.name, "Middle title");
   assert.equal(session?.firstMessage, "Question");
+});
+
+test("the visible CLI page supplies exact metadata and drops a stale entry before rebuilding it", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cli-history-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = path.join(root, "project"), directory = cliSessionDirectory(root, cwd);
+  await mkdir(directory, { recursive: true });
+  const file = path.join(directory, "session.jsonl");
+  const message = (role: string, content: string) => line({ type: "message", message: { role, content } });
+  const transcript = line({ type: "session", id: "session", cwd }) +
+    line({ type: "session_info", name: "Old" }) + message("user", "Opening") +
+    message("assistant", "x".repeat(300_000)) + line({ type: "session_info", name: "Renamed" }) +
+    message("assistant", "y".repeat(100_000));
+  await writeFile(file, transcript);
+  assert.deepEqual(await cachedCliHistory(root, cwd, 20), []);
+  const list = await listCliHistory(root, cwd, 20, () => true);
+  assert.equal(list[0]?.name, "Renamed");
+  assert.equal(list[0]?.messageCount, 3);
+  assert.deepEqual(await cachedCliHistory(root, cwd, 20), list);
+
+  await writeFile(file, transcript + line({ type: "session_info", name: "" }) + message("user", "More"));
+  assert.deepEqual(await cachedCliHistory(root, cwd, 20), []);
+  const refreshed = await listCliHistory(root, cwd, 20, () => true);
+  assert.equal(refreshed[0]?.name, undefined);
+  assert.equal(refreshed[0]?.messageCount, 4);
+  assert.deepEqual(await cachedCliHistory(root, cwd, 20), refreshed);
 });

@@ -19,8 +19,18 @@ type PendingExtensionRequest = { resolve: (response: ExtensionUIResponse) => voi
 /** Sends dialog requests through `emit` and resolves them from client answers. */
 export class ExtensionUiBridge {
   private readonly pending = new Map<string, PendingExtensionRequest>();
+  private closed = false;
 
-  constructor(private readonly emit: (request: ExtensionUIRequest) => void) {}
+  constructor(private readonly onRequest: (request: ExtensionUIRequest) => void) {}
+
+  private emit(request: ExtensionUIRequest): void {
+    if (!this.closed) this.onRequest(request);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.cancelAll();
+  }
 
   /** Resolve a pending dialog/editor request the client just answered. */
   answer(response: ExtensionUIResponse): void {
@@ -45,7 +55,7 @@ export class ExtensionUiBridge {
     request: ExtensionUIRequest,
     parseResponse: (response: ExtensionUIResponse) => T,
   ): Promise<T> {
-    if (opts?.signal?.aborted) return Promise.resolve(defaultValue);
+    if (this.closed || opts?.signal?.aborted) return Promise.resolve(defaultValue);
     const id = request.id;
     return new Promise((resolve) => {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -163,6 +173,7 @@ export class ExtensionUiBridge {
         return "";
       },
       editor(title: string, prefill?: string): Promise<string | undefined> {
+        if (bridge.closed) return Promise.resolve(undefined);
         const id = randomUUID();
         return new Promise((resolve) => {
           bridge.pending.set(id, {

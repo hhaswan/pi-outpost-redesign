@@ -12,6 +12,7 @@ import type { ChatItem } from "@pi-outpost/shared";
 import { normalizeMathDelimiters } from "../util/markdownMath";
 import { isDrawioFile, isExternalRef, rawFileUrl, resolveRelativeHref } from "../util/workspacePath";
 import { DrawioBlock } from "./DrawioBlock";
+import { AnsiText } from "./AnsiText";
 import { CopyButton } from "./CopyButton";
 import { LightboxImage } from "./ImageLightbox";
 
@@ -122,25 +123,39 @@ function isWorkspaceDrawio(src: unknown): src is string {
 function ThinkingBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className={`my-1 border border-zinc-200 bg-zinc-50 text-sm dark:border-zinc-800/80 dark:bg-zinc-900/40 ${open ? "rounded-2xl" : "w-max max-w-full rounded-full"}`}>
+    <div className={`my-1 border border-zinc-200 bg-zinc-50 text-sm dark:border-zinc-800/80 dark:bg-zinc-900/40 ${open ? "rounded-xl" : "w-max max-w-full rounded-full"}`}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-500"
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-600 dark:text-zinc-400"
       >
-        <span className="text-zinc-400 dark:text-zinc-600">{open ? "▾" : "▸"}</span>
+        <span className="text-zinc-500 dark:text-zinc-400">{open ? "▾" : "▸"}</span>
         <span className="italic">thinking</span>
       </button>
       {open && (
-        <div className="whitespace-pre-wrap border-t border-zinc-200 px-3 py-2 text-xs italic text-zinc-500 dark:border-zinc-800/80">
-          {text}
+        <div className="whitespace-pre-wrap border-t border-zinc-200 px-3 py-2 text-sm italic text-zinc-600 dark:border-zinc-800/80 dark:text-zinc-400">
+          <AnsiText text={text} />
         </div>
       )}
     </div>
   );
 }
 
+function absoluteLinkPath(href: string): string {
+  const path = href.split(/[?#]/, 1)[0];
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 export function AssistantMessage({ item, serverUrl = "", token = null, workspace, onOpenFile, hideReasoning = false }: AssistantMessageProps) {
+  // Gates the copy button's Tab stop (see below): true once this message has been
+  // hovered, which on a touch screen (no hover) never happens, so there the button
+  // keeps its default, always-reachable Tab stop.
+  const [hovered, setHovered] = useState(false);
   const blocks = hideReasoning ? item.blocks.filter((block) => block.type !== "thinking") : item.blocks;
   const fullText = item.blocks
     .filter((b) => b.type === "text")
@@ -170,7 +185,9 @@ export function AssistantMessage({ item, serverUrl = "", token = null, workspace
 
     function MarkdownLink({ href, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
       if (typeof href === "string" && href !== "" && !isExternalRef(href) && onOpenFileRef.current) {
-        const path = resolveRelativeHref("", href);
+        // An absolute file link is not relative to the workspace. Leave its
+        // directory segments intact for the server's path guard.
+        const path = href.startsWith("/") ? absoluteLinkPath(href) : resolveRelativeHref("", href);
         return (
           <a
             {...rest}
@@ -210,10 +227,23 @@ export function AssistantMessage({ item, serverUrl = "", token = null, workspace
   if (blocks.length === 0 && !item.errorMessage) return null;
 
   return (
-    <div className="group max-w-none">
+    <div
+      className="group max-w-none"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       {fullText && !item.streaming && (
         <div className="flex justify-end transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100">
-          <CopyButton text={fullText} />
+          {/*
+            Out of Tab order until this message is hovered: in a long transcript the
+            first message's copy button otherwise sits right after the header controls
+            in Tab order, so a keyboard user moving through the header jumps straight
+            into the transcript's top and the scroller follows focus there — a scroll
+            the user did not ask for. It stays reachable by mouse click regardless of
+            tabIndex (native button behaviour), and -1 only removes the Tab stop, not
+            the element, so focus already inside (e.g. from a click) is unaffected.
+          */}
+          <CopyButton text={fullText} tabIndex={hovered ? undefined : -1} />
         </div>
       )}
       {blocks.map((block, i) =>

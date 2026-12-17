@@ -11,6 +11,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { connect, makeWorkspace, startServer } from "./harness.mjs";
+import { DEFAULT_COALESCE_MS } from "../src/fileWatcher.ts";
 
 /** Long enough for the coalescing window plus the trip back, short enough to be a test. */
 const ANNOUNCE_TIMEOUT_MS = 10_000;
@@ -34,7 +35,11 @@ describe("watching the directories the browser has listed", () => {
     return reply;
   }
 
-  const changedDirectory = (dirPath) => (message) => message.type === "directory_changed" && message.path === dirPath;
+  function changedDirectory(dirPath) {
+    const start = client.received.length;
+    return (message) => message.type === "directory_changed" && message.path === dirPath &&
+      client.received.indexOf(message) >= start;
+  }
 
   before(async () => {
     root = await makeWorkspace({
@@ -146,6 +151,7 @@ describe("with watching turned off", () => {
     const changed = client.waitFor("file_changed", 20_000);
     client.send({ type: "write_file", path: "docs/note.md", content: "edited", expectedMtimeMs: 0, force: true, requestId: "off-2" });
     await changed;
+    await new Promise((resolve) => setTimeout(resolve, DEFAULT_COALESCE_MS * 2));
 
     assert.deepEqual(
       client.received.filter((m) => m.type === "directory_changed"),

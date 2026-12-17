@@ -83,6 +83,20 @@ describe("FileViewer", () => {
         expect(downloads).toEqual(["https://files.example/files/download?path=src%2Fmain.ts&workspace=project%201"]);
       });
 
+      it("renders an external report without any editor or write actions and downloads the original", () => {
+        const { container, onSave } = setup({ ...connection, writableRoot: "", file: loaded({ path: "/home/reports/notes.md", content: "# Findings", readOnly: true }) });
+        expect(screen.getByRole("heading", { name: "Findings" })).toBeVisible();
+        expect(screen.getByText("Read-only")).toBeVisible();
+        // Download, Close, and the relative-path copy control (no absolute root given here).
+        expect(screen.getAllByRole("button")).toHaveLength(3);
+        expect(button("Copy relative path")).toBeVisible();
+        expect(button("Close file viewer")).toBeVisible();
+        expect(container.querySelector("textarea, [contenteditable=true], iframe")).toBeNull();
+        fireEvent.click(button(name));
+        expect(downloads).toEqual(["https://files.example/files/download?path=%2Fhome%2Freports%2Fnotes.md&workspace=project%201"]);
+        expect(onSave).not.toHaveBeenCalled();
+      });
+
       it("DownloadOriginalFromReadWarning: downloads the unreadable file only from the toolbar", () => {
         const message = "Binary file — preview not supported";
         setup({ ...connection, file: { status: "error", path: "docs/report #2.bin", message } });
@@ -118,6 +132,50 @@ describe("FileViewer", () => {
       fireEvent.click(button(/source/));
       expect(screen.queryByRole("heading", { name: "Title" })).not.toBeInTheDocument();
       expect(button(/rendered/)).toBeInTheDocument();
+    });
+  });
+
+  describe("copy path controls", () => {
+    beforeEach(() => {
+      Object.assign(global.navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } });
+    });
+
+    it("offers only the relative path without a known absolute root", () => {
+      setup();
+      expect(button("Copy relative path")).toBeInTheDocument();
+      expect(queryButton("Copy path")).not.toBeInTheDocument();
+    });
+
+    it("offers both once the server's absolute root and separator are known", () => {
+      setup({ absoluteRoot: "/home/user/proj", pathSeparator: "/" });
+      expect(button("Copy path")).toBeInTheDocument();
+      expect(button("Copy relative path")).toBeInTheDocument();
+    });
+
+    it("copies the relative path", async () => {
+      setup();
+      fireEvent.click(button("Copy relative path"));
+      expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("src/main.ts");
+    });
+
+    it("copies the absolute path, built with the server's own separator", async () => {
+      setup({ absoluteRoot: "C:\\proj", pathSeparator: "\\" });
+      fireEvent.click(button("Copy path"));
+      expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("C:\\proj\\src\\main.ts");
+    });
+
+    it("offers the relative-path control on a read-only file's toolbar too", () => {
+      setup({ writableRoot: null, file: loaded({ path: "/home/reports/notes.md", content: "# Findings", readOnly: true }) });
+      fireEvent.click(within(screen.getByTestId("file-viewer-toolbar")).getByRole("button", { name: "Copy relative path" }));
+      expect(global.navigator.clipboard.writeText).toHaveBeenCalledWith("/home/reports/notes.md");
+    });
+
+    it("reports a refusal honestly instead of claiming success", async () => {
+      global.navigator.clipboard.writeText = vi.fn(() => Promise.reject(new Error("denied")));
+      document.execCommand = vi.fn(() => false);
+      setup();
+      fireEvent.click(button("Copy relative path"));
+      expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
     });
   });
 

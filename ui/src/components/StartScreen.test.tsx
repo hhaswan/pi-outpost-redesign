@@ -37,9 +37,39 @@ describe("StartScreen", () => {
 
   it("says when recent conversations are loading or there are none", () => {
     const { rerender } = render(<StartScreen workspaces={[alpha]} recent={null} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
-    expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+    expect(screen.getByRole("status")).toHaveAccessibleName(/Loading/);
     rerender(<StartScreen workspaces={[alpha]} recent={[]} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
     expect(screen.getByText("No saved conversations yet.")).toBeTruthy();
+  });
+
+  it("renders a fixed-height skeleton row per placeholder, so loading reserves the real list's layout", () => {
+    render(<StartScreen workspaces={[alpha]} recent={null} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
+    const skeletons = document.querySelectorAll('[data-testid="start-recent-skeleton"]');
+    expect(skeletons.length).toBeGreaterThan(0);
+    for (const skeleton of skeletons) expect(skeleton.querySelector(".min-h-11")).toBeTruthy();
+  });
+
+  it("pins the most-recently-used project first and otherwise orders chips by name, unaffected by workspace list order", () => {
+    const recent = [row("b1", beta.root)];
+    render(<StartScreen workspaces={[beta, alpha]} recent={recent} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
+    expect(screen.getAllByTestId("start-project-chip").map((chip) => chip.textContent)).toEqual(["beta", "alpha"]);
+  });
+
+  it("keeps the pinned project's chip in place once a fuller recent snapshot arrives", () => {
+    const first = [row("b1", beta.root)];
+    const { rerender } = render(<StartScreen workspaces={[alpha, beta]} recent={first} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
+    expect(screen.getAllByTestId("start-project-chip").map((chip) => chip.textContent)).toEqual(["beta", "alpha"]);
+    // A slower scan appends older sessions and resorts within a project's own
+    // history — it must not flip which project chip leads.
+    const fuller = [row("b1", beta.root), row("a1", alpha.root), row("a0", alpha.root)];
+    rerender(<StartScreen workspaces={[alpha, beta]} recent={fuller} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
+    expect(screen.getAllByTestId("start-project-chip").map((chip) => chip.textContent)).toEqual(["beta", "alpha"]);
+  });
+
+  it("shows the root project's chip as \"/\" instead of an empty label", () => {
+    const root: WorkspaceInfo = { root: "/", id: "/", name: "", activity: "idle" };
+    render(<StartScreen workspaces={[root]} recent={[]} onOpenRecent={vi.fn()} onStartChat={vi.fn()} onOpenProject={vi.fn()} />);
+    expect(screen.getByTestId("start-project-chip").textContent).toBe("/");
   });
 
   it("formats relative time", () => {

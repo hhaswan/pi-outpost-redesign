@@ -138,7 +138,7 @@ describe("AgentsPanel", () => {
   it("model, thinking, prompt mode and prompt are saved as changes; inherit sends null", () => {
     const { last } = setup();
     open("Edit writer (Global)");
-    fireEvent.click(screen.getByRole("button", { name: "Model" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("option", { name: /claude-sonnet-4-6/ }));
     fireEvent.change(screen.getByLabelText("Thinking"), { target: { value: "high" } });
     fireEvent.change(screen.getByLabelText("Prompt mode"), { target: { value: "append" } });

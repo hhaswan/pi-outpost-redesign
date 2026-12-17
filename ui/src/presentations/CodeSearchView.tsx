@@ -30,13 +30,13 @@ export function CodeSearchView({ item, dispatch }: PresentationProps) {
             className="flex items-center gap-2 truncate text-left font-mono text-xs text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
           >
             <span className="truncate">{group.path}</span>
-            <span className="shrink-0 text-zinc-400 dark:text-zinc-600">{group.hits.length}</span>
+            <span className="shrink-0 text-zinc-600 dark:text-zinc-400">{group.hits.length}</span>
           </button>
           <div className="overflow-x-auto rounded border border-zinc-200 font-mono text-xs dark:border-zinc-800">
             {group.hits.slice(0, expandedFiles.has(group.path) ? undefined : HITS_PER_FILE).map((hit, i) => (
               <button key={i} type="button" aria-label={`Open ${group.path}:${hit.line}`} onClick={() => dispatch({ kind: "openFile", path: group.path })}
                 className="flex w-full gap-2 px-2 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-zinc-800">
-                <span className="shrink-0 select-none text-zinc-400 dark:text-zinc-600">{hit.line}</span>
+                <span className="shrink-0 select-none text-zinc-600 dark:text-zinc-400">{hit.line}</span>
                 <span className="whitespace-pre text-zinc-700 dark:text-zinc-300">{hit.text}</span>
               </button>
             ))}

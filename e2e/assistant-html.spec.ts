@@ -12,6 +12,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { leaveStartScreen } from "./startScreen";
+import { expandPresentationTools } from "./processGroups";
 
 /** The host page, pointed at the backend whose session already holds that message. */
 async function openHost(page: Page): Promise<void> {
@@ -135,6 +136,8 @@ test("the reply cannot restyle the conversation around it", async ({ page }) => 
 test("the diagrams and maths already in the transcript still render", async ({ page }) => {
   // The filter sees the whole tree, markdown-generated nodes included, so the
   // rest of the transcript is the regression surface.
-  await expect(shadow(page).locator("svg[id^='mermaid-']").first()).toBeVisible();
-  await expect(shadow(page).getByRole("button", { name: /Show graph view at full size/ }).first()).toBeVisible();
+  const widget = shadow(page);
+  await expect(widget.locator("svg[id^='mermaid-']").first()).toBeVisible();
+  await expandPresentationTools(widget);
+  await expect(widget.getByRole("button", { name: /Show graph view at full size/ }).first()).toBeVisible();
 });

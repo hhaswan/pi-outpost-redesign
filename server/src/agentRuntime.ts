@@ -24,6 +24,7 @@ import type {
   ExtensionUIRequest,
   ExtensionUIResponse,
   ModelChoice,
+  SessionSwitchTimings,
   ThinkingLevel,
   WireImage, LoginEvent, LoginPrompt, ProviderAccount } from "@pi-outpost/shared";
 import type { CreateAgentSessionRuntimeFactory } from "@earendil-works/pi-coding-agent";
@@ -133,7 +134,7 @@ export type RuntimeEvent =
   | { type: "compaction_start" }
   | { type: "compaction_end"; errorMessage?: string }
   /** The runtime replaced its session object and has finished re-binding to it. */
-  | { type: "session_replaced" }
+  | { type: "session_replaced"; deferBindingUntil?: (snapshotReady: Promise<void>) => void }
   /**
    * Every question an extension had pending was cancelled: the session they belonged to is
    * being replaced. Emitted before the new session binds, whose own questions follow.
@@ -146,7 +147,7 @@ export type RuntimeEvent =
    * skills, prompt templates and commands, so a client holding the snapshot taken
    * during the wait is holding one from before they existed.
    */
-  | { type: "extensions_bound"; elapsedMs: number }
+  | { type: "extensions_bound"; elapsedMs: number; sessionSwitch?: SessionSwitchTimings }
   /** An extension asked the user something; the answer comes back via `answerExtensionUI`. */
   | { type: "extension_ui_request"; request: ExtensionUIRequest }
   /** Something went wrong but the runtime is still usable (an extension threw, a command failed). */

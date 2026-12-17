@@ -4,7 +4,7 @@ import { leaveStartScreen } from "./startScreen";
 import { openMore } from "./openMore";
 
 async function prompt(page: import("@playwright/test").Page, text: string) {
-  const composer = page.getByRole("textbox", { name: /message pi/i });
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill(text);
   await composer.press("Enter");
@@ -51,11 +51,13 @@ test("agent-owned Work Plan survives reload, switches with sessions, and isolate
 
   await page.getByRole("button", { name: "sessions" }).click();
   await page.getByRole("button", { name: /Other work/ }).click();
+  await page.getByRole("alertdialog", { name: "Open conversation" }).getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Other plan" })).toBeVisible();
   await expect(page.getByRole("treeitem", { name: "Wait" })).toBeVisible();
 
   await page.getByRole("button", { name: "sessions" }).click();
   await page.getByRole("button", { name: /Release source/ }).click();
+  await page.getByRole("alertdialog", { name: "Open conversation" }).getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Release plan" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Work Plan" }).getByLabel("Done")).toBeVisible();
 
@@ -76,27 +78,31 @@ test("agent-owned Work Plan survives reload, switches with sessions, and isolate
 
 test("narrow viewport automatically compacts the Work Plan and keeps the conversation visible", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await page.goto(process.env.PI_E2E_PLANS_URL!);
+  await page.goto(process.env.PI_E2E_MOBILE_PLAN_URL!);
   await leaveStartScreen(page);
   await expect(page.getByTitle("connected")).toBeVisible();
-  await prompt(page, "Create a plan for this release");
 
-  await expect(page.getByRole("button", { name: "Open Work Plan" })).toBeVisible();
+  const planButton = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /Plan$/ });
+  await expect(planButton).toBeEnabled();
   await expect(page.getByRole("complementary", { name: "Work Plan" })).toHaveCount(0);
-  await expect(page.getByText("Create a plan for this release", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ship the release", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Open Work Plan" }).click();
-  const narrowPanel = page.getByRole("complementary", { name: "Work Plan" });
+  await planButton.click();
+  const narrowPanel = page.getByRole("dialog", { name: "Work Plan" });
   await expect(narrowPanel).toBeVisible();
   await narrowPanel.getByRole("button", { name: "Close Work Plan" }).click();
   await expect(narrowPanel).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Open Work Plan" }).click();
+  await planButton.click();
   await expect(narrowPanel).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(narrowPanel).toBeVisible();
+  // The phone sheet holds the same "Work Plan" landmark, so the panel being visible
+  // proves nothing until the sheet is gone: narrowing again before the app has seen
+  // the wide layout never closes the overlay, and the assertion below races it.
+  await expect(page.getByTestId("phone-plan-sheet")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Work Plan" })).toBeVisible();
   await page.setViewportSize({ width: 640, height: 800 });
-  await expect(page.getByRole("button", { name: "Open Work Plan" })).toBeVisible();
+  await expect(planButton).toBeEnabled();
   await expect(narrowPanel).toHaveCount(0);
 
   if (testInfo.project.name === "chromium") {
