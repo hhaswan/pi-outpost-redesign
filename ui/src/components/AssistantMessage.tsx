@@ -1,15 +1,15 @@
 import { useMemo, useRef, useState } from "react";
 import { ReplyMarkdownPre } from "./ReplyStructuredExchange";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { defaultSchema, type Schema } from "hast-util-sanitize";
-import type { PluggableList } from "unified";
+import type { Pluggable, PluggableList } from "unified";
 import type { ChatItem } from "@pi-outpost/shared";
 import { normalizeMathDelimiters } from "../util/markdownMath";
+import { mayContainMath, useRehypeKatex } from "../util/lazyKatex";
 import { isDrawioFile, isExternalRef, rawFileUrl, resolveRelativeHref } from "../util/workspacePath";
 import { DrawioBlock } from "./DrawioBlock";
 import { AnsiText } from "./AnsiText";
@@ -82,7 +82,14 @@ export const chatHtmlSchema: Schema = {
  * `ToolMarkdown` does with its own: unified rebuilds its pipeline when the
  * list changes, which on a streaming reply would be every token.
  */
-const assistantRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, chatHtmlSchema], rehypeKatex];
+const assistantRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, chatHtmlSchema]];
+/** The same list with KaTeX appended, built once the plugin has loaded (see `useRehypeKatex`). */
+let assistantRehypeWithKatex: { katex: Pluggable; plugins: PluggableList } | null = null;
+function assistantRehype(katex: Pluggable | null): PluggableList {
+  if (!katex) return assistantRehypePlugins;
+  if (assistantRehypeWithKatex?.katex !== katex) assistantRehypeWithKatex = { katex, plugins: [...assistantRehypePlugins, katex] };
+  return assistantRehypeWithKatex.plugins;
+}
 
 const assistantRemarkPlugins: PluggableList = [remarkGfm, remarkMath];
 
@@ -157,6 +164,7 @@ export function AssistantMessage({ item, serverUrl = "", token = null, workspace
   // keeps its default, always-reachable Tab stop.
   const [hovered, setHovered] = useState(false);
   const blocks = hideReasoning ? item.blocks.filter((block) => block.type !== "thinking") : item.blocks;
+  const katex = useRehypeKatex(blocks.some((block) => block.type !== "thinking" && mayContainMath(block.text)));
   const fullText = item.blocks
     .filter((b) => b.type === "text")
     .map((b) => b.text)
@@ -253,7 +261,7 @@ export function AssistantMessage({ item, serverUrl = "", token = null, workspace
           <div key={block.contentIndex ?? i} className="prose-chat">
             <ReactMarkdown
               remarkPlugins={assistantRemarkPlugins}
-              rehypePlugins={assistantRehypePlugins}
+              rehypePlugins={assistantRehype(katex)}
               components={components}
             >
               {normalizeMathDelimiters(block.text)}

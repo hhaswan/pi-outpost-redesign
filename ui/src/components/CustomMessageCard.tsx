@@ -1,10 +1,10 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { ChatItem } from "@pi-outpost/shared";
 import { normalizeMathDelimiters } from "../util/markdownMath";
+import { mayContainMath, useRehypeKatex } from "../util/lazyKatex";
 import { RenderedHtml } from "./RenderedHtml";
 
 type CustomItem = Extract<ChatItem, { kind: "custom" }>;
@@ -17,6 +17,7 @@ type CustomItem = Extract<ChatItem, { kind: "custom" }>;
  */
 export function CustomMessageCard({ item }: { item: CustomItem }) {
   const [open, setOpen] = useState(false);
+  const katex = useRehypeKatex(mayContainMath(item.text));
   if (item.customType === "subagent-notification") {
     const summary = /<summary>([\s\S]*?)<\/summary>/.exec(item.text)?.[1]?.trim() || "Subagent notification";
     return <div className="max-w-full rounded-xl border border-violet-200 bg-violet-50 text-xs dark:border-violet-900/60 dark:bg-violet-950/30">
@@ -54,7 +55,7 @@ export function CustomMessageCard({ item }: { item: CustomItem }) {
         />
       ) : (
         <div className="prose-chat mt-1 text-violet-950 dark:text-violet-100">
-          <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={katex ? [katex] : []}>
             {normalizeMathDelimiters(item.text)}
           </ReactMarkdown>
         </div>

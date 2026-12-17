@@ -21,12 +21,13 @@ const port = process.env.PI_OUTPOST_PORT ?? '3141'
  *
  * Paths are matched with `[\\/]` so the rules hold on Windows too.
  */
+// KaTeX is left out on purpose: it is fetched when a message may hold math (see
+// ui/src/util/lazyKatex.ts), and naming it in a group would preload it again.
 const vendorGroups = [
   { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|react-is|scheduler)[\\/]/ },
-  { name: 'vendor-katex', test: /node_modules[\\/](katex|rehype-katex)[\\/]/ },
   {
     name: 'vendor-markdown',
-    test: /node_modules[\\/](react-markdown|remark-[^\\/]+|rehype-[^\\/]+|micromark[^\\/]*|mdast-[^\\/]+|hast-[^\\/]+|unist-[^\\/]+|unified|vfile[^\\/]*|parse5|property-information|entities|character-entities[^\\/]*|decode-named-character-reference|comma-separated-tokens|space-separated-tokens|html-void-elements|html-url-attributes|longest-streak|markdown-table|zwitch|ccount|devlop|trim-lines|bail|trough|is-plain-obj|extend)[\\/]/,
+    test: /node_modules[\\/](react-markdown|remark-[^\\/]+|rehype-(?!katex)[^\\/]+|micromark[^\\/]*|mdast-[^\\/]+|hast-[^\\/]+|unist-[^\\/]+|unified|vfile[^\\/]*|parse5|property-information|entities|character-entities[^\\/]*|decode-named-character-reference|comma-separated-tokens|space-separated-tokens|html-void-elements|html-url-attributes|longest-streak|markdown-table|zwitch|ccount|devlop|trim-lines|bail|trough|is-plain-obj|extend)[\\/]/,
   },
   { name: 'vendor-graph', test: /node_modules[\\/]@dagrejs[\\/]/ },
   { name: 'vendor-zoom', test: /node_modules[\\/]react-zoom-pan-pinch[\\/]/ },

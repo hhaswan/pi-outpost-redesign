@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { normalizeMathDelimiters } from "../util/markdownMath";
+import { mayContainMath, useRehypeKatex } from "../util/lazyKatex";
 import { getFormattedToolOutput, parseLooseJson } from "../util/toolOutput";
 import { diffLines } from "../util/diff";
 import { DiffBlock, SplitDiffBlock } from "../components/DiffBlocks";
@@ -15,7 +15,8 @@ import type { PresentationProps, ToolItem } from "./types";
 /** Markdown as tool cards render it: GFM, math, KaTeX, stable plugin identity. */
 export function ToolMarkdown({ text }: { text: string }) {
   const remarkPlugins = useMemo(() => [remarkGfm, remarkMath], []);
-  const rehypePlugins = useMemo(() => [rehypeKatex], []);
+  const katex = useRehypeKatex(mayContainMath(text));
+  const rehypePlugins = useMemo(() => (katex ? [katex] : []), [katex]);
   return (
     <div className="prose-chat max-h-96 overflow-auto text-zinc-700 dark:text-zinc-300">
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins}>
