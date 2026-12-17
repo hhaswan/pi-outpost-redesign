@@ -46,6 +46,7 @@ the first reply, using a bounded cache keyed by file version.
 - **WHEN** the session list is requested on five new connections
 - **THEN** the complete lists have identical titles, counts and ordering
 - **AND** the conversation uses the indexed title and appears once
+- **AND** the first progressive Sessions and Recent replies already contain the indexed titles and message counts
 
 #### Scenario: CliHistoryDetailsAreCached
 - **GIVEN** a Pi CLI session whose transcript contains a word absent from its title and opening message

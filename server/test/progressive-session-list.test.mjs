@@ -35,6 +35,10 @@ test("the indexed page precedes merged CLI history and titles stay stable across
   const server = await startServer(root, { sandbox: false, noExtensions: true });
   t.after(() => server.stop());
 
+  const indexed = (limit) => Array.from({ length: limit }, (_, j) => ({
+    id: `web-${23 - j}`, name: `Indexed ${23 - j}`, messageCount: 1,
+  }));
+  const metadata = ({ id, name, messageCount }) => ({ id, name, messageCount });
   let snapshot;
   for (let i = 0; i < 5; i++) {
     const ws = connect(server.wsUrl());
@@ -46,15 +50,21 @@ test("the indexed page precedes merged CLI history and titles stay stable across
       t.diagnostic(`Indexed page ${i + 1}: ${Math.round(performance.now() - at)} ms`);
       assert.equal(first.partial, true);
       assert.deepEqual(first.sessions.map(row => row.id), Array.from({ length: 20 }, (_, j) => `web-${23 - j}`));
-      assert.ok(first.sessions.every(row => row.messageCount === 1));
+      assert.deepEqual(first.sessions.map(metadata), indexed(20));
       const complete = await ws.waitFor(msg => msg.type === "sessions" && !msg.partial);
       assert.equal(complete.sessions.length, 25);
-      assert.deepEqual(complete.sessions.map(({ id, name, messageCount }) => ({ id, name, messageCount })).slice(0, 2), [
+      assert.deepEqual(complete.sessions.map(metadata), [
         { id: "cli-only", name: "Terminal title", messageCount: 2 },
-        { id: "web-23", name: "Indexed 23", messageCount: 1 },
+        ...indexed(24),
       ]);
       if (i === 0) snapshot = complete.sessions;
       else assert.deepEqual(complete.sessions, snapshot);
+
+      ws.send({ type: "recent_sessions", progressive: true });
+      const recent = await ws.waitFor(msg => msg.type === "recent_sessions" && msg.partial === true);
+      assert.deepEqual(recent.sessions.map(metadata), indexed(5));
+      const finalRecent = await ws.waitFor(msg => msg.type === "recent_sessions" && !msg.partial);
+      assert.deepEqual(finalRecent.sessions.map(metadata), complete.sessions.slice(0, 5).map(metadata));
     } finally {
       ws.close();
     }
