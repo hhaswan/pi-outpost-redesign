@@ -63,6 +63,8 @@ announcement happen. Questions of the replaced session, cancelled with it, SHALL
 When the embedded runtime switches to a saved conversation, the server SHALL publish the restored transcript as soon as the replacement session is ready to display. Extension startup SHALL proceed independently and report completion through `extensions_bound`. The previous runtime SHALL complete its shutdown before the replacement runtime starts.
 
 #### Scenario: TenPopulatedSwitchesPublishBeforeExtensionsBind
-- **GIVEN** two saved conversations with populated transcripts and an extension that records startup and shutdown and waits for confirmation when resumed
+- **GIVEN** two saved conversations with at least 150 messages and an extension that records startup and shutdown, opens four stdio MCP connections with 2–5 second initialize delays, and waits for confirmation when resumed
 - **WHEN** the client switches between the conversations ten times and answers each startup question
-- **THEN** each restored transcript arrives before confirmation and completion, each outgoing session shuts down before the incoming startup, and switch ten takes no more than 1.5 times as long as switch one in the controlled fixture
+- **THEN** each restored transcript arrives within two seconds and before confirmation and completion
+- **AND** each outgoing extension closes its watcher and all four subprocesses before the incoming startup
+- **AND** the tenth transcript and binding each take no more than 1.5 times as long as their first measurements in the controlled fixture

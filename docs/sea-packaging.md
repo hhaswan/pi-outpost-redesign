@@ -130,9 +130,11 @@ The `build:sea` step in `server/scripts/build-sea.mjs`:
    `server/src/embedded-web.ts` so the bundle is self-contained. The build stores
    Brotli and gzip variants when they shrink an asset. The server negotiates
    the encoding and uses encoding-specific ETags. Hashed assets remain immutable
-   and the HTML shell revalidates on each navigation. Development serves `web/dist`
-   from disk and does not negotiate an encoding, so compare transfer sizes against a
-   packaged build rather than `npm run dev`.
+   and the HTML shell revalidates on each navigation. `npm run build --workspace web`
+   also writes smaller `.br` and `.gz` variants beside JavaScript and CSS for the
+   server's disk fallback. Keep the sidecars with the build when copying `web/dist`
+   or setting `PI_OUTPOST_WEB_DIST`. The standalone Vite development server handles
+   its own responses.
 2. **Bundles** `server/src/index.ts` via esbuild into one ESM file (`bundle.mjs`).
 3. **Generates a cross-platform blob** (`sea-prep.blob`) via `--experimental-sea-config`.
 4. **Outside CI**, builds a host-specific executable named `server/dist/pi-outpost.exe`

@@ -293,6 +293,7 @@ import { seaExtensionFactories } from "./sea-extensions.ts";
 // Generated at build time (cli/scripts/build.mjs, server/scripts/build-sea.mjs).
 // Empty map in dev — see the comment at the static-serving block below.
 import { EMBEDDED_WEB } from "./embedded-web.ts";
+import { registerPreviousNativeWebAssets } from "./nativeWebAssets.ts";
 import { embeddedWebResponder } from "./embeddedWebResponse.ts";
 import { recordRunningVersion } from "./changelog.ts";
 
@@ -1615,7 +1616,7 @@ for (const candidate of webDistCandidates) {
 /** Answers with the app's index.html, from whichever source serves the UI. */
 let sendIndex: ((reply: FastifyReply) => unknown) | undefined;
 if (!process.env.PI_OUTPOST_WEB_DIST && EMBEDDED_WEB && Object.keys(EMBEDDED_WEB).length > 0) {
-  const serveAsset = embeddedWebResponder(EMBEDDED_WEB);
+  const serveAsset = embeddedWebResponder(EMBEDDED_WEB, await registerPreviousNativeWebAssets(app, import.meta.dirname));
   sendIndex = (reply) => serveAsset(reply, "/index.html");
   app.get<{ Params: { "*": string } }>("/*", async (req, reply) => {
     const url = req.params["*"] || "";
@@ -1626,7 +1627,12 @@ if (!process.env.PI_OUTPOST_WEB_DIST && EMBEDDED_WEB && Object.keys(EMBEDDED_WEB
   });
   console.log(`[server] serving web UI from embedded bundle (${Object.keys(EMBEDDED_WEB).length} assets)`);
 } else if (WEB_DIST !== undefined) {
-  await app.register(fastifyStatic, { root: WEB_DIST });
+  await app.register(fastifyStatic, {
+    root: WEB_DIST,
+    preCompressed: true,
+    allowedPath: (file) => !/\.(?:css|m?js)\.(?:br|gz)$/.test(file),
+    setHeaders: (reply) => appendVary(reply, "Accept-Encoding"),
+  });
   sendIndex = (reply) => reply.sendFile("index.html");
   console.log(`[server] serving web UI from ${WEB_DIST}`);
 }

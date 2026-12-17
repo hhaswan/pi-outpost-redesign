@@ -51,6 +51,17 @@ Content-hashed assets remain immutable and the application shell must revalidate
 - **AND** a validator for another representation does not match
 - **AND** hashed assets remain immutable and the application shell revalidates
 
+### Requirement: NegotiateCompressedDiskAssets
+
+The server SHALL negotiate Brotli and gzip sidecars for built JavaScript and CSS when serving the web build from disk. It SHALL preserve the disk cache policy, vary by Accept-Encoding, and support conditional requests for the selected file.
+
+#### Scenario: DiskAssetsNegotiateEncoding
+- **GIVEN** a disk-served JavaScript asset with smaller Brotli and gzip sidecars
+- **WHEN** a client requests the asset with each supported encoding
+- **THEN** the server returns the matching representation, with an encoding-specific ETag and Vary header on both successful and 304 responses
+- **AND** HEAD reports the selected representation's length and an identity request returns the original file
+- **AND** a sidecar is available through negotiation only
+
 ### Requirement: RunInItsOwnWindow
 
 An installed app SHALL open the interface in its own window, at the interface's own start URL, carrying the app's name and icon rather than a browser tab's. The installed window SHALL be the same interface, connecting to the same server, with the same session history: installation changes where the interface runs, never what it is.
@@ -80,6 +91,16 @@ Installation SHALL NOT imply that the interface works without its server. The in
 - **WHEN** the user opens it
 - **THEN** it reports that it cannot reach the server
 - **AND** it does not present a conversation, file tree or session list from a previous run
+
+### Requirement: PreservePreviousNativeChunks
+
+When the native updater replaces an embedded bundle, it SHALL make the immediately previous pinned build's hashed assets available to open tabs. The new build SHALL serve its own matching assets and shell, and SHALL NOT carry forward assets retained from an older build.
+
+#### Scenario: PreviousNativeChunksSurviveOneDeployment
+- **GIVEN** a pinned native build with a hashed lazy chunk and a replacement build with a different chunk
+- **WHEN** the replacement is staged and a tab requests the previous chunk
+- **THEN** the replacement serves it as JavaScript, with immutable caching and its compressed variant when available
+- **AND** current assets and the shell come from the replacement, and a subsequent deployment drops the first build's chunk
 
 ### Requirement: ClaimNothingOnAHostPage
 
