@@ -92,6 +92,16 @@ Installation SHALL NOT imply that the interface works without its server. The in
 - **THEN** it reports that it cannot reach the server
 - **AND** it does not present a conversation, file tree or session list from a previous run
 
+### Requirement: PreservePreviousNativeChunks
+
+When the native updater replaces an embedded bundle, it SHALL make the immediately previous pinned build's hashed assets available to open tabs. The new build SHALL serve its own matching assets and shell, and SHALL NOT carry forward assets retained from an older build.
+
+#### Scenario: PreviousNativeChunksSurviveOneDeployment
+- **GIVEN** a pinned native build with a hashed lazy chunk and a replacement build with a different chunk
+- **WHEN** the replacement is staged and a tab requests the previous chunk
+- **THEN** the replacement serves it as JavaScript, with immutable caching and its compressed variant when available
+- **AND** current assets and the shell come from the replacement, and a subsequent deployment drops the first build's chunk
+
 ### Requirement: ClaimNothingOnAHostPage
 
 A mounted widget SHALL make no installability claim on the page that embeds it: it SHALL NOT link a manifest, and SHALL NOT alter the host page's own name, icon, theme colour or installability. Which app a host page is, and whether it can be installed, is the host's decision.

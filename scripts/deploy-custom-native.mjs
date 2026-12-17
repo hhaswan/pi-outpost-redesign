@@ -10,6 +10,7 @@ import {get as httpGet} from 'node:http';
 import {get as httpsGet} from 'node:https';
 import {DEPLOY_ADDRESS,lockIngress,unlockIngress} from './native-deploy-network.mjs';
 import {checkAgentImages} from './check-agent-images.mjs';
+import {stagePreviousNativeAssets} from './stage-previous-native-assets.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // --previous-config names the file the running service was started with, when the restart changes
 // its transport or token (the HTTPS cutover): the idle check talks to the running server with it.
@@ -50,7 +51,8 @@ if(config.server.tls){
 const commit=execFileSync('git',['rev-parse','--short','HEAD'],{cwd:root,encoding:'utf8'}).trim();
 const suffix=`${commit}-${Date.now()}`;
 // A stock global npm upgrade cannot overwrite this service's selected release.
-const release=path.join(root,'.local/native-releases',suffix);
+const releasesDir=path.join(root,'.local/native-releases');
+const release=path.join(releasesDir,suffix);
 const target=path.join(release,'dist');
 const dropIn=path.join('/etc/systemd/system',`${service}.d`,'90-custom-build.conf');
 const backup=path.join(root,'.local',`service-before-${suffix}.conf`);
@@ -179,6 +181,11 @@ try{
  await fs.mkdir(release,{recursive:true,mode:0o700});
  await fs.cp(source,target,{recursive:true,errorOnExist:true,force:false});
  if(await hash(path.join(target,'pi-outpost.mjs'))!==record.sourceSha256)throw Error('Source build changed while waiting for deployment');
+ const previousPid=Number(systemctl('show',service,'-p','MainPID','--value').trim());
+ if(previousPid>0){
+  const commandLine=await fs.readFile(`/proc/${previousPid}/cmdline`,'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;return '';});
+  record.retainedWebAssets=await stagePreviousNativeAssets(commandLine,releasesDir,target);
+ }
  await checkAgentImages(pathToFileURL(path.join(target,'pi-outpost.mjs')).href);record.checks.push('release resolves a valid SDK image decoder');
  // Exclude client input until all saved sessions have been restored.
  lockIngress(port);ingressLocked=true;record.checks.push('temporary ingress gate excludes client submissions during restoration');

@@ -315,7 +315,9 @@ native-service deployment probe, and focused update and shared-session tests. It
 
 Deployment then runs in `pi-outpost-custom-deploy.service`, outside the live
 service's process group. It waits up to 15 minutes for workspaces and known
-background agents to become idle. Idle side sessions do not block a deploy: they live only
+background agents to become idle. The new release retains the hashed assets from
+the immediately previous pinned release so an open tab can still load its lazy
+panels. New navigations use the new app shell. Idle side sessions do not block a deploy: they live only
 in memory, so their conversations (already on disk) are listed in the result file and a tab that
 was on one returns to its project with a notice; reopen the conversation from Sessions. The worker temporarily rejects client connections
 to the application port, while its private loopback connection captures and
