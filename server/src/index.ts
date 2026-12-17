@@ -1626,7 +1626,12 @@ if (!process.env.PI_OUTPOST_WEB_DIST && EMBEDDED_WEB && Object.keys(EMBEDDED_WEB
   });
   console.log(`[server] serving web UI from embedded bundle (${Object.keys(EMBEDDED_WEB).length} assets)`);
 } else if (WEB_DIST !== undefined) {
-  await app.register(fastifyStatic, { root: WEB_DIST });
+  await app.register(fastifyStatic, {
+    root: WEB_DIST,
+    preCompressed: true,
+    allowedPath: (file) => !/\.(?:css|m?js)\.(?:br|gz)$/.test(file),
+    setHeaders: (reply) => appendVary(reply, "Accept-Encoding"),
+  });
   sendIndex = (reply) => reply.sendFile("index.html");
   console.log(`[server] serving web UI from ${WEB_DIST}`);
 }
