@@ -95,7 +95,7 @@ for(const viewport of [{width:1280,height:800},{width:390,height:844,phone:true}
   await panel.getByRole('heading',{name,exact:true}).waitFor();
   await until(()=>read(name),'created file');
   // An inheriting agent shows a placeholder in its model chip, never a fake model name.
-  assert.equal((await panel.getByRole('button',{name:'Model',exact:true}).innerText()).trim(),'Choose a model…',`${width}: model placeholder`);
+  assert.equal((await panel.getByRole('button',{name:/^Model:/}).innerText()).trim(),'Choose a model…',`${width}: model placeholder`);
 
   const skills=panel.getByRole('list',{name:'Skills'});
   const box=(label)=>skills.getByRole('checkbox',{name:new RegExp(`^${label}`)});

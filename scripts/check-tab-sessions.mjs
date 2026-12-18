@@ -67,11 +67,21 @@ try{
  const sides=observer.received.filter(m=>m.type==='workspace_activity').at(-1).workspaces.filter(w=>w.sideOf&&w.root===root);
  assert.ok(sides.length<=2,`"+ new" spam built ${sides.length} side sessions`);
 
- // Monkey: both tabs switch to Gamma at once. One runtime may hold it; the other is refused.
+ // Monkey: both tabs switch to Gamma at once. One runtime holds the file; the other tab either
+ // follows it there (SelectingAHeldConversationNavigatesToItsWriter) or is refused — never a
+ // second runtime on the same file.
  await Promise.all([openSession(tab2,'Gamma talk'),openSession(tab4,'Gamma talk')]);
  await tab2.waitForTimeout(2500);
  const gamma=await Promise.all([tab2,tab4].map(p=>p.getByText('answer to gamma question',{exact:true}).count()));
- assert.ok(gamma.filter(Boolean).length<=1,'two runtimes opened one conversation file');
+ const showing=await Promise.all([tab2,tab4].map(async(p,i)=>gamma[i]?(await selection(p))?.id:null));
+ assert.ok(new Set(showing.filter(Boolean)).size<=1,`two runtimes opened one conversation file: ${JSON.stringify(showing)}`);
+ // The server's own word: the project's main session lists Gamma as live in at most one other session.
+ // The observer sits on the other project; ask on the project itself, then return.
+ observer.send({type:'switch_workspace',root});await observer.waitFor(m=>m.type==='workspace_switched'&&m.workspace?.root===root);
+ observer.send({type:'list_sessions'});const listed=(await observer.waitFor(m=>m.type==='sessions'&&!m.partial)).sessions;
+ observer.send({type:'switch_workspace',root:other});await observer.waitFor(m=>m.type==='workspace_switched'&&m.workspace?.root===other);
+ const gammaRows=listed.filter(s=>s.name==='Gamma talk');assert.equal(gammaRows.length,1,'the list names Gamma once');
+ const holders=new Set(gammaRows.map(s=>s.liveIn).filter(Boolean));assert.equal(holders.size,1,`Gamma is live in ${[...holders].join(', ')||'nothing'}`);
  if(!gamma[0])await shows(tab2,'answer to alpha question');
 
  // Close and reopen: a fresh tab starts on the start screen, not tab 4's side.

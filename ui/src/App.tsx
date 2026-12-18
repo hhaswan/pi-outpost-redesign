@@ -1703,12 +1703,14 @@ const App = forwardRef<AppHandle, AppProps>(function App({ serverUrl = "", rootE
           <div
             className={`pointer-events-none absolute inset-x-0 bottom-3 z-0 flex justify-center ${analysisOpen || outcomeOpen ? "md:pr-[26rem]" : state.workPlan && workPlanDisplayedOpen ? "md:pr-[23rem]" : ""}`}
           >
-          {!atBottom && (
+          {/* Not on the start screen: it has no transcript to return to, and a tall list
+              of recent conversations would otherwise show the control over it. */}
+          {!atBottom && !state.startScreen && (
             <button
               type="button"
               onClick={scrollToLatest}
               aria-label="Scroll to the latest message"
-              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white/95 px-3 py-1.5 text-xs text-zinc-600 shadow-lg ring-1 ring-black/5 backdrop-blur transition-colors hover:bg-zinc-50 hover:opacity-80 transition-opacity motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:ring-white/10"
+              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white/95 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-4 text-zinc-600 shadow-lg ring-1 ring-black/5 backdrop-blur transition-colors hover:bg-zinc-50 hover:opacity-80 transition-opacity motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:ring-white/10"
             >
               <span aria-hidden>↓</span>
               Latest

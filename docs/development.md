@@ -380,6 +380,24 @@ bash scripts/check-no-secrets.sh origin/main..HEAD              # by hand
 
 Use `<HOST_IP>` for the LAN address in documentation and RFC 5737 addresses (`192.0.2.x`) in tests.
 
+## Before calling a change deploy-ready
+
+The native deployment (`scripts/update-custom-native.sh`) runs its own gates before it
+restarts the service: `npm run check:custom-build`, every `scripts/check-*.mjs` probe,
+`scripts/check-native-deploy.mjs` (a disposable systemd service) and a server test batch.
+None of them run under `npm test` or `npm run test:e2e`, so a green pull request can still
+fail to deploy — a renamed accessible label or a start-screen layout change is enough.
+Run them once, in order, before merging a change that touches the interface:
+
+```sh
+export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | tail -1)"
+node cli/scripts/build.mjs && npm run check:custom-build
+for probe in scripts/check-*.mjs; do node "$probe" || { echo "FAILED $probe"; break; }; done
+```
+
+`check-native-deploy.mjs` needs root and the Chromium path above: it runs the browser check
+under a temporary `HOME`, where Playwright's default browser cache does not exist.
+
 ## Releasing
 
 A release is a version tag. Pushing `vX.Y.Z` runs
