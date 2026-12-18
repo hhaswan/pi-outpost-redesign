@@ -151,7 +151,7 @@ try{
   const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));
   await p.goto(server.base);await leaveStartScreen(p);await p.getByTitle(/^Project:/).waitFor();
   // The start screen may have joined a side session: begin on the project's main one.
-  if((await selection(p))?.id!==root){await p.getByTitle(/^Project:/).click();await p.getByTestId('project-row').getByRole('menuitem').click();await until(async()=>(await selection(p))?.id===root,`${label}: on the main session`);}
+  if((await selection(p))?.id!==root){await p.getByTitle(/^Project:/).click();await p.getByTestId('project-row').getByRole('menuitem',{name:new RegExp('^'+path.basename(root)+' ')}).click();await until(async()=>(await selection(p))?.id===root,`${label}: on the main session`);}
   const first=`${label} first question`;
   await send(p,first);await shows(p,`ok: ${first}`);
   const start=(await selection(p)).id;

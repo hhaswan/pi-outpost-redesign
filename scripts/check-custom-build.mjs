@@ -90,7 +90,8 @@ try {
   assert.equal(await group.getAttribute("aria-expanded"), "false");
   console.log("PASS BuiltCompactProcess (one collapsed group, expand/collapse, rapid toggles)");
 
-  const trigger = page.getByRole("button", { name: "Model", exact: true });
+  // The trigger names the selected model ("Model: provider/id").
+  const trigger = page.getByRole("button", { name: /^Model:/ });
   await trigger.click();
   const search = page.getByRole("combobox", { name: "Search models" });
   const inventory = await page.getByRole("option").allTextContents();
